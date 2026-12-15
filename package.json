@@ -1,0 +1,20 @@
+{
+  "name": "md2docx",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turn a Markdown file into a Word .docx. The test project for Canaveral.",
+  "bin": { "md2docx": "./src/cli.ts" },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test",
+    "canary": "node --test && node scripts/render-samples.ts"
+  },
+  "dependencies": {
+    "docx": "9.16.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "jszip": "3.10.2"
+  }
+}
