@@ -11,6 +11,7 @@ const HEADINGS: Record<HeadingLevel, (typeof DocxHeading)[keyof typeof DocxHeadi
 };
 
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
+// It returns `Paragraph` today; a table returns a `Table`, so widen this type and the section `children` with it.
 function render(block: Block): Paragraph {
   switch (block.kind) {
     case 'heading':

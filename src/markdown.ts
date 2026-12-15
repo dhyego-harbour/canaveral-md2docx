@@ -6,7 +6,7 @@ export type Block =
   | { kind: 'heading'; level: HeadingLevel; text: string }
   | { kind: 'paragraph'; text: string };
 
-const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];

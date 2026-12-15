@@ -3,11 +3,19 @@ import { test } from 'node:test';
 import JSZip from 'jszip';
 import { convert } from '../src/convert.ts';
 
-test('[B:convert] converts a heading and a paragraph', async () => {
-  const zip = await JSZip.loadAsync(await convert('# Quarterly Report\n\nRevenue grew this quarter.\n'));
+async function documentXml(markdown: string): Promise<string> {
+  const zip = await JSZip.loadAsync(await convert(markdown));
   const xml = await zip.file('word/document.xml')?.async('string');
   assert.ok(xml);
+  return xml;
+}
+
+test('[B:convert] converts a heading and a paragraph', async () => {
+  const xml = await documentXml('# Quarterly Report\n\nRevenue grew this quarter.\n');
   assert.match(xml, /<w:pStyle w:val="Heading1"\/>/);
   assert.match(xml, /Quarterly Report/);
   assert.match(xml, /Revenue grew this quarter\./);
+  // A trailing # is part of the text; only a closing sequence after a space is stripped.
+  assert.match(await documentXml('# C#\n'), />C#</);
+  assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });

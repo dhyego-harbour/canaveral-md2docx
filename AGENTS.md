@@ -50,6 +50,17 @@ Know these before you write code. Each one fails the gate.
 
 After each merge the factory runs `pnpm install --frozen-lockfile && pnpm canary` on the new main tip, with the repo writable. `scripts/render-samples.ts` converts every `samples/*.md` into `reports/docx/<name>.docx` (the factory renders them in Wordbox) and writes `reports/failures.json`: `[]`, or entries `{ fingerprint, title, log }`. A new feature should come with a sample that exercises it.
 
+## Adding a Block Kind
+
+A table is the next one. Follow the same steps for any new construct.
+
+1. Add a member to `Block` in `src/markdown.ts` and parse it in `parseMarkdown`.
+2. Add a case to `render` in `src/convert.ts`. `render` returns `Paragraph` today and a table returns a `Table`, so widen its return type to `Paragraph | Table` and the `children` type of the section with it.
+3. Test it in the existing `test/convert.test.ts` as a new tagged test, such as `[B:tables] converts a pipe table`. Unzip the result with `jszip` and assert on `word/document.xml`, the way the existing test does.
+4. Add a sample under `samples/` so the canary renders it.
+
+Keep `@types/node` and `jszip` as devDependencies: the factory `tsc` and the tests need them.
+
 ## Rules
 
 - Keep the code obviously extensible: a new Markdown construct is a new `Block` member in `src/markdown.ts` plus one case in `src/convert.ts`.
@@ -64,7 +75,7 @@ After each merge the factory runs `pnpm install --frozen-lockfile && pnpm canary
 - **No tests for what the compiler, a library or the framework already guarantees.** That covers types, getters, Zod parsing, React rendering and formatting snapshots.
 - **One test per way to break a rule, not one per function.**
 - **Integration tests prove the wiring once.** Logic is proven in unit tests, not again through Docker or the network.
-- **The check (`check-tests`) fails when** a test title has no tag, two tests share a title, or a test has no assertion. `pnpm test` also prints the slowest tests and the run time against the budget (`scripts/slow-tests-reporter.ts`); `check-tests` is static and cannot time tests.
+- **The factory checks this in the gate.** Its `check-tests` and its test reporter fail the gate when a test title has no tag, two tests share a title, a test has no assertion, or a file reports fewer tests than it declares. They live in the factory, not in this repo, and you cannot run them locally. `pnpm test` only runs the tests.
 - **The reviewers refuse** changes that add duplicate, useless or tag-less tests. This is part of their rubric, in `canaveral-md2docx` too.
 
 Tags are `[R<n>]` (a safety rule), `[ADR-<nnnn>]` (a decision) or `[B:<behavior>]` (a behavior a person would notice). In this repo use `[B:<behavior>]`.
