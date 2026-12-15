@@ -39,10 +39,10 @@ Know these before you write code. Each one fails the gate.
 - **TypeScript only, erasable syntax.** No `.js`, `.mjs` or `.cjs`, no `enum`, no `namespace`, no parameter properties. Import with the `.ts` extension and use `import type` for types. Node 22 strips the types to run files.
 - **Lint (the factory's config, not ours).** No `any`, no ts-comment directives (`@ts-ignore`, `@ts-nocheck`; `@ts-expect-error` needs `#<issue>`), consistent type imports, no `debugger`. Lint disables (`eslint-disable`, `oxlint-disable`) are refused too.
 - **Tests run one file at a time.** Each test file runs alone under `node --test`, with `/work` read-only and no network. A test may write only under `os.tmpdir()`. Test files are named `*.test.ts` (or another Node default name such as `test-*.ts` or anything under `test/`).
-- **Every test file has at least one test.** No `skip`, `only` or `todo`. A gate that runs 0 tests fails. Never delete a test file.
+- **Every test file has at least one test.** No skipped, `only` or to-do tests. A gate that runs 0 tests fails. Never delete a test file.
 - **Titles are tagged and unique.** See Test Discipline below.
 - **Banned in non-test source files:** `process.exit` (set `process.exitCode`), importing `node:module` or `node:v8`, `process.on('exit')`, overriding `process.stdout.write` or `process.stderr.write`, and the text `NODE_TEST_CONTEXT`.
-- **Limits.** No file over 400 lines. `TODO` or `FIXME` needs `#<issue>`. No emails, tokens or 12-digit ids in added lines (use synthetic values in samples and tests).
+- **Limits.** No file over 400 lines. A marker for unfinished work (the usual to-do and fix-me words) must cite an issue number, such as `#42`. No emails, tokens or 12-digit ids in added lines (use synthetic values in samples and tests).
 - **Dependencies.** Registry versions only: no `link:`, `file:`, `git:` or `workspace:`. Do not add or change `typescript`, `oxlint`, `vite-plus` or `eslint`: the factory owns them. Do not change `package.json` `scripts`, `pnpm`, `packageManager`, `overrides` or `resolutions`. Commit `pnpm-lock.yaml` with any dependency change.
 - **Protected paths a lane may not change:** `.github/`, `specs/`, `scripts/`, `canaveral/`, `tsconfig*.json`, `.gitignore`, `.npmrc`, `.pnpmfile.*`, `pnpm-workspace.yaml` and the other config files the factory lists. If your change needs one, say so in the PR instead of editing it.
 
