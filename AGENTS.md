@@ -48,7 +48,7 @@ Know these before you write code. Each one fails the gate.
 
 ## The Canary
 
-After each merge the factory runs `pnpm install --frozen-lockfile && pnpm canary` on the new main tip, with the repo writable. `scripts/render-samples.ts` converts every `samples/*.md` into `reports/docx/<name>.docx` (the factory renders them in Wordbox) and writes `reports/failures.json`: `[]`, or entries `{ fingerprint, title, log }`. A new feature should come with a sample that exercises it.
+After each merge the factory runs `pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile && pnpm canary` on the new main tip, with the repo writable. `scripts/render-samples.ts` converts every `samples/*.md` into `reports/docx/<name>.docx` (the factory renders them in Wordbox) and writes `reports/failures.json`: `[]`, or entries `{ fingerprint, title, log }`. A new feature should come with a sample that exercises it.
 
 ## Adding a Block Kind
 
