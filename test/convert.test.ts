@@ -24,8 +24,22 @@ test('[B:convert] converts a heading and a paragraph', async () => {
 
 test('[B:rules] converts --- into a bordered empty paragraph between two paragraphs', async () => {
   const xml = await documentXml('Above\n\n---\n\nBelow\n');
-  assert.match(xml, />Above<.*<w:p>(?:(?!<w:r>).)*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*<\/w:p>.*>Below</s);
+  const paragraphs = xml.match(/<w:p>.*?<\/w:p>/gs) ?? [];
+  const above = paragraphs.findIndex((p) => p.includes('>Above<'));
+  assert.ok(above >= 0);
+  assert.equal(above, paragraphs.findIndex((p) => p.includes('>Below<')) - 2);
+  const rule = paragraphs[above + 1] ?? '';
+  assert.match(rule, /^<w:p><w:pPr><w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*<\/w:pPr><\/w:p>$/s);
+  assert.doesNotMatch(rule, /<w:r>|<w:t[ >]/);
+  assert.doesNotMatch(rule, /<w:(?:top|left|right)[ >]/);
   assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
+});
+
+test('[B:rules] keeps adjacent rules as separate lines', async () => {
+  const xml = await documentXml('---\n\n***\n');
+  const spaces = [...xml.matchAll(/<w:bottom [^>]*w:space="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(spaces.length, 2);
+  assert.notEqual(spaces[0], spaces[1]);
 });
 
 test('[B:tables] converts the sample table to a full-width bordered Word table', async () => {

@@ -45,7 +45,9 @@ function renderTable(header: string[], rows: string[][]): Table {
 }
 
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
-function render(block: Block): Paragraph | Table {
+// `ruleRun` counts the rules directly before this one. Word merges neighbouring paragraphs with identical borders
+// and draws one line under the group, so adjacent rules alternate the border distance to stay separate lines.
+function render(block: Block, ruleRun: number): Paragraph | Table {
   switch (block.kind) {
     case 'heading':
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
@@ -53,7 +55,7 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text });
     case 'rule':
       return new Paragraph({
-        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 + (ruleRun % 2) } },
         spacing: { before: 120, after: 120 },
       });
     case 'code':
@@ -66,6 +68,12 @@ function render(block: Block): Paragraph | Table {
 }
 
 export async function convert(markdown: string): Promise<Buffer> {
-  const document = new Document({ sections: [{ children: parseMarkdown(markdown).map(render) }] });
+  let ruleRun = 0;
+  const children = parseMarkdown(markdown).map((block) => {
+    const rendered = render(block, ruleRun);
+    ruleRun = block.kind === 'rule' ? ruleRun + 1 : 0;
+    return rendered;
+  });
+  const document = new Document({ sections: [{ children }] });
   return Packer.toBuffer(document);
 }

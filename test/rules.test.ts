@@ -4,6 +4,7 @@ import { parseMarkdown } from '../src/markdown.ts';
 
 const RULE = { kind: 'rule' };
 const para = (text: string) => ({ kind: 'paragraph', text });
+const h2 = (text: string) => ({ kind: 'heading', level: 2, text });
 
 test('[B:rules] turns ---, *** and ___ into rules between paragraphs', () => {
   for (const mark of ['---', '***', '___', '- - -', '---  ']) {
@@ -13,7 +14,7 @@ test('[B:rules] turns ---, *** and ___ into rules between paragraphs', () => {
 });
 
 test('[B:rules] keeps --- under a text line as a setext H2', () => {
-  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [h2('Title')]);
   assert.deepEqual(parseMarkdown('Title\n***\n'), [para('Title'), RULE]);
 });
 
@@ -30,10 +31,35 @@ test('[B:rules] leaves --- inside inline code literal', () => {
 
 test('[B:rules] finds rules in list items and blockquotes', () => {
   assert.deepEqual(parseMarkdown('* ---\n'), [RULE]);
-  assert.deepEqual(parseMarkdown('> quoted\n> ---\n'), [para('> quoted'), RULE]);
+  assert.deepEqual(parseMarkdown('1. ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('- > ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('> > ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('> quoted\n>\n> ---\n'), [para('> quoted'), RULE]);
 });
 
-test('[B:rules] skips valid YAML front matter but treats other leading --- as rules', () => {
+test('[B:rules] keeps an adjacent --- under quoted or listed text a setext H2', () => {
+  assert.deepEqual(parseMarkdown('> Title\n> ---\n'), [h2('Title')]);
+  assert.deepEqual(parseMarkdown('- Item\n  ---\n'), [h2('Item')]);
+  assert.deepEqual(parseMarkdown('- Item\n---\n'), [para('- Item'), RULE]);
+});
+
+test('[B:rules] recognizes fences inside blockquotes and list items', () => {
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('- ```\n  ---\n  ```\n'), [{ kind: 'code', lines: ['  ---'] }]);
+});
+
+test('[B:rules] closes a fence only with its own character', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n`~~\n---\n```\n'), [{ kind: 'code', lines: ['---', '`~~', '---'] }]);
+  assert.deepEqual(parseMarkdown('~~~\n---\n```\n---\n~~~\n'), [{ kind: 'code', lines: ['---', '```', '---'] }]);
+});
+
+test('[B:rules] treats an indented --- as text, not a rule or an underline', () => {
+  assert.deepEqual(parseMarkdown('    ---\n'), [para('---')]);
+  assert.deepEqual(parseMarkdown('Title\n    ---\n'), [para('Title ---')]);
+  assert.deepEqual(parseMarkdown('   ---\n'), [RULE]);
+});
+
+test('[B:rules] skips valid YAML front matter', () => {
   const valid = [
     'title: x',
     '"a: b": c\ntags: [a, b]',
@@ -41,12 +67,31 @@ test('[B:rules] skips valid YAML front matter but treats other leading --- as ru
     'base: &b 1\ncopy: *b',
     'list:\n  - a\n  - k: v',
     'text: |\n  ---\n  more',
+    '{title: x}',
+    'title:\n  hello',
+    'a: b # note\nc: d',
+    'long: one\n  two',
   ];
   for (const body of valid) {
     assert.deepEqual(parseMarkdown(`---\n${body}\n---\n\nBody\n`), [para('Body')], body);
   }
-  const invalid = ['title: *missing', 'just text', '- a\n- b', 'a: 1\na: 2', 'a: b: c', 'a: "open', ''];
+});
+
+test('[B:rules] keeps invalid YAML front matter as Markdown', () => {
+  const asText = (body: string) => [RULE, h2(body.split('\n').map((l) => l.trim()).join(' ')), para('Body')];
+  const invalid = [
+    'title: *missing',
+    'just text',
+    'a: 1\na: 2',
+    'a: b: c',
+    'a: "open',
+    'title: [a}',
+    'a: b\n  c: d',
+    'a: b # x\n  c: d',
+  ];
   for (const body of invalid) {
-    assert.ok(parseMarkdown(`---\n${body}\n---\n\nBody\n`).some((b) => b.kind === 'rule'), body);
+    assert.deepEqual(parseMarkdown(`---\n${body}\n---\n\nBody\n`), asText(body), body);
   }
+  assert.deepEqual(parseMarkdown('---\n- a\n- b\n---\n\nBody\n'), [RULE, para('- a - b'), RULE, para('Body')]);
+  assert.deepEqual(parseMarkdown('---\n\n---\n\nBody\n'), [RULE, RULE, para('Body')]);
 });

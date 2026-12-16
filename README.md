@@ -26,6 +26,7 @@ pnpm test
 |---|---|
 | `#` to `######` | Heading 1 to Heading 6 |
 | text between blank lines | a paragraph (source line breaks join into one) |
+| `---`, `***` or `___` on its own line | a horizontal line (see `samples/horizontal-rule.md`) |
 
 Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 
