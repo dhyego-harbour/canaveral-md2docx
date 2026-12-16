@@ -70,7 +70,17 @@ function render(block: Block): Paragraph | Table {
   }
 }
 
+// Word merges consecutive paragraphs with identical borders into one group and draws only the last
+// bottom border, so adjacent rules are kept apart by a plain spacer paragraph.
+function renderAll(blocks: Block[]): (Paragraph | Table)[] {
+  return blocks.flatMap((block, i) =>
+    block.kind === 'thematicBreak' && blocks[i - 1]?.kind === 'thematicBreak'
+      ? [new Paragraph({ spacing: { before: 0, after: 0 } }), render(block)]
+      : [render(block)],
+  );
+}
+
 export async function convert(markdown: string): Promise<Buffer> {
-  const document = new Document({ sections: [{ children: parseMarkdown(markdown).map(render) }] });
+  const document = new Document({ sections: [{ children: renderAll(parseMarkdown(markdown)) }] });
   return Packer.toBuffer(document);
 }

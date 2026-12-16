@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
@@ -71,20 +71,41 @@ test('[B:horizontal-rules] parses ---, *** and ___ as rules between paragraphs',
 });
 
 test('[B:horizontal-rules] keeps --- literal in code fences and inline code', () => {
-  assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('```\n---\n  ---  \n```\n'), [{ kind: 'code', lines: ['---', '  ---  '] }]);
   assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
+  // A longer fence is not closed by a shorter or different one.
+  assert.deepEqual(parseMarkdown('````\n```\n---\n~~~\n````\n'), [
+    { kind: 'code', lines: ['```', '---', '~~~'] },
+  ]);
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('- ```\n  ---\n  ```\n'), [{ kind: 'code', lines: ['---'] }]);
 });
 
-test('[B:horizontal-rules] treats --- under a text line as a setext H2', () => {
+test('[B:horizontal-rules] treats --- under a plain text line as a setext H2 and leaves === alone', () => {
   assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('Title\n===\n'), [{ kind: 'paragraph', text: 'Title ===' }]);
+  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: '- item' }, RULE]);
 });
 
 test('[B:horizontal-rules] finds rules inside a list item and a blockquote', () => {
-  assert.deepEqual(parseMarkdown('- ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('- ***\n'), [RULE]);
   assert.deepEqual(parseMarkdown('> ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('>   ---\n'), [RULE]);
+});
+
+test('[B:horizontal-rules] reads four spaces of indentation as code, not a rule', () => {
+  assert.deepEqual(parseMarkdown('    ---\n'), [{ kind: 'code', lines: ['---'] }]);
 });
 
 test('[B:horizontal-rules] does not treat front matter delimiters as rules', () => {
   assert.deepEqual(parseMarkdown('---\ntitle: x\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
   assert.deepEqual(parseMarkdown('---\n\nBody\n'), [RULE, { kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\n\nText: [unfinished\n\n---\n\nAfter\n'), [
+    RULE,
+    { kind: 'paragraph', text: 'Text: [unfinished' },
+    RULE,
+    { kind: 'paragraph', text: 'After' },
+  ]);
+  // An indented --- inside a block scalar does not end the front matter.
+  assert.deepEqual(parseMarkdown('---\nnote: |\n  ---\n  more\n---\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
 });
