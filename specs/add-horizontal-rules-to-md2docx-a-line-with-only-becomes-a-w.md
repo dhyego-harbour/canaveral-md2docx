@@ -1,0 +1,33 @@
+# Feature Spec: Horizontal Rules in md2docx
+
+## Summary
+Add support for Markdown horizontal rules to md2docx. A line containing only `---` is converted into a horizontal line in the generated Word (.docx) document.
+
+## Goals
+- Recognize a standalone `---` line as a thematic break.
+- Emit a visible horizontal line in the DOCX output that renders consistently in Word.
+
+## Non-Goals
+- Changing how other block elements (headings, lists, code blocks) are parsed.
+- Custom styling options for the rule (color, thickness) in this iteration.
+
+## Behavior
+- Input: a line that is exactly `---` (optionally with trailing whitespace), surrounded by blank lines or adjacent to other blocks.
+- Output: a paragraph with a bottom border (single line, full text width) and minimal spacing before and after.
+- `---` inside fenced code blocks or inline code stays literal text.
+- YAML front matter delimiters at the very start of a file are not treated as rules (if front matter is supported).
+- A `---` directly beneath a text line is a setext H2 in CommonMark; see open questions.
+
+## Implementation Notes
+- Add a `thematicBreak` case to the Markdown-to-DOCX node mapping in the converter.
+- Implement as an empty paragraph with a bottom border using the `docx` library's paragraph border API (or the equivalent in the existing DOCX writer).
+- Add unit tests: standalone rule, rule between paragraphs, rule in code fence, rule after a text line, rule inside a list item/blockquote.
+- Add a sample to the README or fixtures showing the feature.
+
+## Acceptance Criteria
+- Converting a document with `---` between two paragraphs yields a DOCX with a bordered empty paragraph between them.
+- Code-fenced `---` is unchanged.
+- Existing tests continue to pass; new tests cover the cases above.
+
+## Open Questions
+See the questions list for items a reviewer must settle before implementation.
