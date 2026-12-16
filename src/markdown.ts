@@ -1,3 +1,5 @@
+import { frontMatterEnd } from './frontmatter.ts';
+
 // A tiny Markdown reader. Today it knows headings, paragraphs and pipe tables; a new block kind adds a
 // member to `Block` and a case in `parseMarkdown`, and `convert.ts` renders it.
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
@@ -17,41 +19,46 @@ const SETEXT_UNDERLINE = /^-+$/;
 const FENCE = /^(`{3,}|~{3,})/;
 const QUOTE_PREFIX = /^(?:>[ \t]?)+/;
 const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
-const QUOTED_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:(?:[ \t]|$)/;
-const YAML_INDICATOR = /^[-?:,[\]{}#&*!|>'"%@`]/;
 
-// A thematic break on its own, in a blockquote, or as the only content of a list item.
+// Strips one container prefix, a blockquote marker or a list marker; undefined when there is none.
+function stripContainer(line: string): string | undefined {
+  const rest = line.startsWith('>') ? line.replace(QUOTE_PREFIX, '') : line.replace(LIST_MARKER, '');
+  return rest.length < line.length ? rest.trim() : undefined;
+}
+
+// A thematic break on its own, or the only content at any depth of blockquotes and list items.
 function isBreak(line: string): boolean {
-  let rest = line.replace(QUOTE_PREFIX, '');
-  if (THEMATIC_BREAK.test(rest)) return true;
-  rest = rest.replace(LIST_MARKER, '');
-  return THEMATIC_BREAK.test(rest);
-}
-
-function isMappingKey(line: string): boolean {
-  if (QUOTED_KEY.test(line)) return true;
-  if (YAML_INDICATOR.test(line)) return false;
-  return /(?::[ \t]|:$)/.test(line);
-}
-
-// Front matter is a leading `---` block whose whole content is a YAML mapping. Returns the index of the
-// closing delimiter, or -1 when the block is not front matter (the delimiters are then rules or a setext H2).
-function frontMatterEnd(raw: string[]): number {
-  if (raw[0]?.trimEnd() !== '---') return -1;
-  let keys = 0;
-  for (let i = 1; i < raw.length; i++) {
-    const line = raw[i] ?? '';
-    const trimmed = line.trim();
-    if (line.trimEnd() === '---' || line.trimEnd() === '...') return keys > 0 ? i : -1;
-    if (trimmed === '' || trimmed.startsWith('#')) continue;
-    if (/^[ \t]/.test(line)) {
-      if (keys === 0) return -1;
-      continue;
-    }
-    if (!isMappingKey(trimmed)) return -1;
-    keys++;
+  for (let rest: string | undefined = line; rest !== undefined; rest = stripContainer(rest)) {
+    if (THEMATIC_BREAK.test(rest)) return true;
   }
-  return -1;
+  return false;
+}
+
+// The content of a line once every blockquote and list marker is gone.
+function innerContent(line: string): string {
+  let rest = line;
+  for (let next = stripContainer(rest); next !== undefined; next = stripContainer(rest)) rest = next;
+  return rest;
+}
+
+function quoteDepth(line: string): number {
+  return QUOTE_PREFIX.exec(line)?.[0].match(/>/g)?.length ?? 0;
+}
+
+type Fence = { char: string; length: number };
+
+// A backtick fence cannot have a backtick in its info string.
+function openingFence(line: string): Fence | undefined {
+  const content = innerContent(line);
+  const marker = FENCE.exec(content)?.[1];
+  if (marker === undefined) return undefined;
+  if (marker.startsWith('`') && content.slice(marker.length).includes('`')) return undefined;
+  return { char: marker.charAt(0), length: marker.length };
+}
+
+function closesFence(line: string, fence: Fence): boolean {
+  const rest = line.replace(QUOTE_PREFIX, '').trim();
+  return rest.length >= fence.length && [...rest].every((c) => c === fence.char);
 }
 
 // Splits a pipe row into trimmed cells. Outer pipes are optional and an escaped pipe is a literal one.
@@ -88,6 +95,7 @@ function fit(cells: string[], columns: number): string[] {
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
+  let paragraphDepth = 0;
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
@@ -100,20 +108,27 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
-    const fence = FENCE.exec(line);
-    if (fence?.[1] !== undefined) {
+    const fence = openingFence(line);
+    if (fence !== undefined) {
       flush();
-      const marker = fence[1];
+      const depth = quoteDepth(line);
       const code: string[] = [];
       for (i++; i < all.length; i++) {
         const inner = all[i] ?? '';
-        if (inner.startsWith(marker) && inner.replace(/^[`~]+/, '') === '') break;
-        code.push(raw[i] ?? '');
+        // A fence inside a blockquote ends with the quote; the unquoted line is read again.
+        if (quoteDepth(inner) < depth) {
+          i--;
+          break;
+        }
+        if (closesFence(inner, fence)) break;
+        code.push((raw[i] ?? '').replace(/^[ \t]*(?:>[ \t]?)*/, ''));
       }
       blocks.push({ kind: 'code', lines: code });
       continue;
     }
-    if (lines.length > 0 && SETEXT_UNDERLINE.test(line)) {
+    // Setext applies inside a blockquote too, but only to an underline at the paragraph's quote depth.
+    const text = line.replace(QUOTE_PREFIX, '');
+    if (lines.length > 0 && quoteDepth(line) === paragraphDepth && SETEXT_UNDERLINE.test(text)) {
       blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
       lines = [];
       continue;
@@ -145,7 +160,8 @@ export function parseMarkdown(source: string): Block[] {
         continue;
       }
     }
-    lines.push(line);
+    if (lines.length === 0) paragraphDepth = quoteDepth(line);
+    lines.push(text);
   }
   flush();
   return blocks;

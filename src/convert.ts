@@ -44,10 +44,11 @@ function renderTable(header: string[], rows: string[][]): Table {
   });
 }
 
-// An empty paragraph whose bottom border spans the text width; the style is fixed on purpose.
-function renderBreak(): Paragraph {
+// An empty paragraph whose bottom border spans the text width; the style is fixed on purpose. Word merges
+// neighbouring paragraphs with identical borders into one, so rules in a run alternate the border gap.
+function renderBreak(runIndex: number): Paragraph {
   return new Paragraph({
-    border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+    border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 + (runIndex % 2) } },
     spacing: { before: 120, after: 120 },
   });
 }
@@ -58,7 +59,7 @@ function renderCode(lines: string[]): Paragraph {
 }
 
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
-function render(block: Block): Paragraph | Table {
+function render(block: Block, runIndex: number): Paragraph | Table {
   switch (block.kind) {
     case 'heading':
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
@@ -69,11 +70,17 @@ function render(block: Block): Paragraph | Table {
     case 'code':
       return renderCode(block.lines);
     case 'thematicBreak':
-      return renderBreak();
+      return renderBreak(runIndex);
   }
 }
 
 export async function convert(markdown: string): Promise<Buffer> {
-  const document = new Document({ sections: [{ children: parseMarkdown(markdown).map(render) }] });
+  // Position of each block within a run of consecutive rules, for `renderBreak`.
+  let run = 0;
+  const children = parseMarkdown(markdown).map((block) => {
+    run = block.kind === 'thematicBreak' ? run + 1 : 0;
+    return render(block, run - 1);
+  });
+  const document = new Document({ sections: [{ children }] });
   return Packer.toBuffer(document);
 }

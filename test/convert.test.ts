@@ -42,7 +42,13 @@ test('[B:horizontal-rules] a rule between paragraphs is a bordered empty paragra
   assert.equal(paragraphs.length, 3);
   assert.match(paragraphs[1] ?? '', /<w:pBdr><w:bottom [^>]*w:val="single"/);
   assert.doesNotMatch(paragraphs[1] ?? '', /<w:t[ >]/);
-  assert.equal((await documentXml('A\n\n***\n\n___\n\nB\n')).match(/<w:pBdr>/g)?.length, 2);
+});
+
+test('[B:horizontal-rules] adjacent rules get different borders so Word keeps each one visible', async () => {
+  const xml = await documentXml('A\n\n***\n___\n---\n\nB\n');
+  const borders = xml.match(/<w:pBdr>[\s\S]*?<\/w:pBdr>/g) ?? [];
+  assert.equal(borders.length, 3);
+  for (let i = 1; i < borders.length; i++) assert.notEqual(borders[i], borders[i - 1]);
 });
 
 test('[B:horizontal-rules] a fenced --- is text and a setext --- is a heading', async () => {

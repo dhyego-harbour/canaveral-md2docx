@@ -66,20 +66,36 @@ test('[B:horizontal-rules] ---, *** and ___ are thematic breaks, also in lists a
   assert.deepEqual(kinds('One\n***\nTwo\n'), ['paragraph', 'thematicBreak', 'paragraph']);
   assert.deepEqual(kinds('* ---\n'), ['thematicBreak']);
   assert.deepEqual(kinds('> ---\n'), ['thematicBreak']);
+  assert.deepEqual(kinds('> 1. + ---\n'), ['thematicBreak']);
+  assert.deepEqual(kinds('- > ***\n'), ['thematicBreak']);
 });
 
 test('[B:horizontal-rules] --- under a text line is a setext H2', () => {
   assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('> Title\n> ---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(kinds('> Title\n---\n'), ['paragraph', 'thematicBreak']);
 });
 
 test('[B:horizontal-rules] --- inside a code fence stays literal', () => {
   assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
   assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(kinds('```\n---\n```~\n---\n```\n'), ['code']);
+  assert.deepEqual(kinds('````\n---\n```\n---\n````\n'), ['code']);
+  assert.deepEqual(kinds('~~~\n---\n```\n---\n~~~\n---\n'), ['code', 'thematicBreak']);
 });
 
 test('[B:front-matter] a leading YAML mapping block is not a rule', () => {
   assert.deepEqual(kinds('---\ntitle: Report\n---\n\nBody\n'), ['paragraph']);
   assert.deepEqual(kinds('---\n"a: b": c\nlist:\n  - x\n---\nBody\n'), ['paragraph']);
+  assert.deepEqual(kinds('---\n{"a: b": c}\n---\nBody\n'), ['paragraph']);
+  assert.deepEqual(kinds('---\ntags: [a, "b: c"]\nnote: |\n  x: y\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] a leading block that is invalid YAML keeps CommonMark meaning', () => {
+  assert.deepEqual(kinds('---\ntitle: [\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
+  assert.deepEqual(kinds('---\ntitle: a: b\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
+  assert.deepEqual(kinds('---\ntitle: "open\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
 });
 
 test('[B:front-matter] a leading block that is not a YAML mapping keeps CommonMark meaning', () => {
