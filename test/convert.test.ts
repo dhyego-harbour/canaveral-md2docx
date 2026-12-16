@@ -11,6 +11,13 @@ async function documentXml(markdown: string): Promise<string> {
   return xml;
 }
 
+// A boolean Word property is on when present without a w:val or with a true value.
+function isOn(xml: string, name: string): boolean {
+  return [...xml.matchAll(new RegExp(`<w:${name}(?: w:val="([^"]*)")?/>`, 'g'))].some(
+    (m) => m[1] === undefined || ['1', 'true', 'on'].includes(m[1]),
+  );
+}
+
 test('[B:convert] converts a heading and a paragraph', async () => {
   const xml = await documentXml('# Quarterly Report\n\nRevenue grew this quarter.\n');
   assert.match(xml, /<w:pStyle w:val="Heading1"\/>/);
@@ -29,8 +36,8 @@ test('[B:tables] converts the sample pipe table into a bordered table with a bol
   assert.equal(xml.match(/<w:tcBorders>/g)?.length, 9);
   const [header, ...body] = xml.match(/<w:tr>[^]*?<\/w:tr>/g) ?? [];
   assert.ok(header);
-  assert.match(header, /<w:tblHeader\/>/);
-  assert.equal(header.match(/<w:b\/>/g)?.length, 3);
-  assert.doesNotMatch(body.join(''), /<w:b\/>|<w:tblHeader\/>/);
+  assert.ok(isOn(header, 'tblHeader'));
+  assert.equal(header.match(/<w:b(?: [^>]*)?\/>/g)?.filter((tag) => isOn(tag, 'b')).length, 3);
+  assert.ok(!isOn(body.join(''), 'tblHeader') && !isOn(body.join(''), 'b'));
   assert.match(body.join(''), /4,800/);
 });

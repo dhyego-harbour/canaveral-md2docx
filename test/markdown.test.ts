@@ -8,9 +8,6 @@ test('[B:tables] parses a header, delimiter and body rows', () => {
   assert.deepEqual(parseMarkdown('| A | B |\n| --- | :-: |\n| 1 | 2 |\n| 3 | 4 |\n'), [
     table(['A', 'B'], [['1', '2'], ['3', '4']]),
   ]);
-});
-
-test('[B:tables] parses a header-only table with no body rows', () => {
   assert.deepEqual(parseMarkdown('| A | B |\n| - | - |\n'), [table(['A', 'B'], [])]);
 });
 
@@ -29,10 +26,23 @@ test('[B:tables] pads short rows and drops extra cells', () => {
   ]);
 });
 
-test('[B:tables] treats a body line without pipes as a single cell row', () => {
-  assert.deepEqual(parseMarkdown('| A | B | C |\n| - | - | - |\nNorth\n'), [
-    table(['A', 'B', 'C'], [['North', '', '']]),
+test('[B:tables] ends the table at a pipe-less line or a block quote without a blank line', () => {
+  assert.deepEqual(parseMarkdown('| A | B |\n| - | - |\n| 1 | 2 |\nTotals are rounded.\n'), [
+    table(['A', 'B'], [['1', '2']]),
+    { kind: 'paragraph', text: 'Totals are rounded.' },
   ]);
+  assert.deepEqual(parseMarkdown('| A |\n| - |\n| 1 |\n> Forecast pending\n'), [
+    table(['A'], [['1']]),
+    { kind: 'paragraph', text: '> Forecast pending' },
+  ]);
+});
+
+test('[B:tables] keeps a heading before a delimiter row and ignores escaped pipes as table syntax', () => {
+  assert.deepEqual(parseMarkdown('## Revenue | Forecast\n--- | ---\n'), [
+    { kind: 'heading', level: 2, text: 'Revenue | Forecast' },
+    { kind: 'paragraph', text: '--- | ---' },
+  ]);
+  assert.deepEqual(parseMarkdown('A \\| B\n---\n'), [{ kind: 'paragraph', text: 'A \\| B ---' }]);
 });
 
 test('[B:tables] keeps pipe lines as a paragraph without a valid delimiter row', () => {
