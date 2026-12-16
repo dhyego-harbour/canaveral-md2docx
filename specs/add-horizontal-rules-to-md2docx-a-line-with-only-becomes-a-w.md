@@ -31,3 +31,9 @@ Add support for Markdown horizontal rules to md2docx. A line containing only `--
 
 ## Open Questions
 See the questions list for items a reviewer must settle before implementation.
+
+## Clarifications
+
+How the people who own this spec read it, answered when the reviewers read it differently. Each binds like the rest of the spec.
+
+1. A leading `---` block is front matter only if the entire block between the delimiters parses as valid YAML mapping content, including quoted keys containing colons, and otherwise the delimiters are treated as rules (or a setext H2 per CommonMark).
