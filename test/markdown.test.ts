@@ -18,6 +18,12 @@ test('[B:tables] turns an escaped pipe into a literal pipe', () => {
   assert.deepEqual(splitRow('| a \\| b | c |'), ['a | b', 'c']);
 });
 
+test('[B:tables] keeps a body row whose only pipe is escaped', () => {
+  assert.deepEqual(parseMarkdown('A | B\n--- | ---\na \\| b\n'), [
+    { kind: 'table', header: ['A', 'B'], rows: [['a | b', '']] },
+  ]);
+});
+
 test('[B:tables] pads short rows and drops extra cells', () => {
   assert.deepEqual(parseMarkdown('| A | B |\n| - | - |\n| 1 |\n| 1 | 2 | 3 |\n'), [
     { kind: 'table', header: ['A', 'B'], rows: [['1', ''], ['1', '2']] },

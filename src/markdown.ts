@@ -70,7 +70,7 @@ export function parseMarkdown(source: string): Block[] {
         i += 2;
         for (; i < all.length; i++) {
           const row = all[i] ?? '';
-          if (!UNESCAPED_PIPE.test(row) || HEADING.test(row)) break;
+          if (!row.includes('|') || HEADING.test(row)) break;
           rows.push(fit(splitRow(row), header.length));
         }
         i--;
