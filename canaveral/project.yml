@@ -1,0 +1,23 @@
+roles:
+  owner:
+    permissions:
+      - all
+  product:
+    permissions:
+      - request-features
+  engineer:
+    permissions:
+      - steer-build
+  design:
+    permissions:
+      - review-design
+members:
+  U09JAFJQT08: owner
+protectedPaths: []
+gateCommands: []
+timeZone: UTC
+reports:
+  imageTimes:
+    - 09:00
+    - 18:00
+  videoEveryHours: 6
