@@ -39,7 +39,7 @@ First paragraph.
 Second paragraph.
 ```
 
-In Word a rule is an empty paragraph with a bottom border. The style is fixed and not configurable. A `---` directly under a text line is a setext H2 (CommonMark), and `---` inside a code fence stays literal text. See [samples/horizontal-rule.md](samples/horizontal-rule.md).
+In Word a rule is an empty paragraph with a bottom border. The style is fixed and not configurable. A `---` directly under a text line is a setext H2 (CommonMark), and `---` inside a code fence stays literal text. A leading `---` block is skipped as front matter only when everything inside it is a YAML mapping; otherwise the delimiters are rules (or a setext H2). Rules also work inside blockquotes and list items. See [samples/horizontal-rule.md](samples/horizontal-rule.md).
 
 Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 

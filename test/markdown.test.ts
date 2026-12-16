@@ -56,3 +56,34 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
     { kind: 'heading', level: 1, text: 'Next | Details' },
   ]);
 });
+
+const kinds = (md: string): string[] => parseMarkdown(md).map((b) => b.kind);
+
+test('[B:horizontal-rules] ---, *** and ___ are thematic breaks, also in lists and blockquotes', () => {
+  assert.deepEqual(kinds('---\n'), ['thematicBreak']);
+  assert.deepEqual(kinds('One\n\n---\n\nTwo\n'), ['paragraph', 'thematicBreak', 'paragraph']);
+  assert.deepEqual(kinds('One\n\n***\n\n___\n'), ['paragraph', 'thematicBreak', 'thematicBreak']);
+  assert.deepEqual(kinds('One\n***\nTwo\n'), ['paragraph', 'thematicBreak', 'paragraph']);
+  assert.deepEqual(kinds('* ---\n'), ['thematicBreak']);
+  assert.deepEqual(kinds('> ---\n'), ['thematicBreak']);
+});
+
+test('[B:horizontal-rules] --- under a text line is a setext H2', () => {
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+});
+
+test('[B:horizontal-rules] --- inside a code fence stays literal', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
+});
+
+test('[B:front-matter] a leading YAML mapping block is not a rule', () => {
+  assert.deepEqual(kinds('---\ntitle: Report\n---\n\nBody\n'), ['paragraph']);
+  assert.deepEqual(kinds('---\n"a: b": c\nlist:\n  - x\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] a leading block that is not a YAML mapping keeps CommonMark meaning', () => {
+  assert.deepEqual(kinds('---\njust some text\n---\n'), ['thematicBreak', 'heading']);
+  assert.deepEqual(kinds('---\n---\n'), ['thematicBreak', 'thematicBreak']);
+  assert.deepEqual(kinds('Intro\n\n---\ntitle: Report\n---\n'), ['paragraph', 'thematicBreak', 'heading']);
+});

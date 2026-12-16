@@ -44,6 +44,19 @@ function renderTable(header: string[], rows: string[][]): Table {
   });
 }
 
+// An empty paragraph whose bottom border spans the text width; the style is fixed on purpose.
+function renderBreak(): Paragraph {
+  return new Paragraph({
+    border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+    spacing: { before: 120, after: 120 },
+  });
+}
+
+function renderCode(lines: string[]): Paragraph {
+  const runs = lines.map((text, i) => new TextRun({ text, font: 'Courier New', break: i > 0 ? 1 : 0 }));
+  return new Paragraph({ children: runs });
+}
+
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
 function render(block: Block): Paragraph | Table {
   switch (block.kind) {
@@ -53,6 +66,10 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text });
     case 'table':
       return renderTable(block.header, block.rows);
+    case 'code':
+      return renderCode(block.lines);
+    case 'thematicBreak':
+      return renderBreak();
   }
 }
 
