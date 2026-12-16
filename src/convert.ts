@@ -30,8 +30,7 @@ function renderTable(header: string[], rows: string[][]): Table {
   const cell = (text: string, bold: boolean): TableCell =>
     new TableCell({ borders: BORDERS, children: [new Paragraph({ children: [new TextRun({ text, bold })] })] });
   return new Table({
-    // OOXML percentage widths are in fiftieths of a percent, so 5000 is 100%.
-    width: { size: 5000, type: WidthType.PERCENTAGE },
+    width: { size: 100, type: WidthType.PERCENTAGE },
     borders: { ...BORDERS, insideHorizontal: BORDER, insideVertical: BORDER },
     rows: [
       new TableRow({ tableHeader: true, children: header.map((text) => cell(text, true)) }),

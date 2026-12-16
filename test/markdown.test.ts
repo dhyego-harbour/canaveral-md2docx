@@ -31,6 +31,8 @@ test('[B:tables] drops the extra cells of a long row', () => {
 test('[B:tables] keeps pipe lines without a valid delimiter row as a paragraph', () => {
   assert.deepEqual(parseMarkdown('a | b\nc | d\n'), [{ kind: 'paragraph', text: 'a | b c | d' }]);
   assert.deepEqual(parseMarkdown('| a | b |\n| --- |\n'), [{ kind: 'paragraph', text: '| a | b | | --- |' }]);
+  assert.equal(parseTable(['|', '|'], 0), undefined);
+  assert.equal(parseTable(['a\\|b', '---'], 0), undefined);
 });
 
 test('[B:tables] ends the table at a blank line and keeps the next paragraph', () => {
@@ -43,12 +45,7 @@ test('[B:tables] ends the table at a heading even if it contains a pipe', () => 
   assert.deepEqual(blocks, [table(['A'], [['1']]), { kind: 'heading', level: 1, text: 'Notes | Owner' }]);
 });
 
-test('[B:tables] keeps a single-cell body row without pipes in the table', () => {
-  const blocks = parseMarkdown('| Name |\n| --- |\nApple\n');
-  assert.deepEqual(blocks, [table(['Name'], [['Apple']])]);
-});
-
-test('[B:tables] does not start a table from zero-column or escaped-pipe-only lines', () => {
-  assert.equal(parseTable(['|', '|'], 0), undefined);
-  assert.equal(parseTable(['a\\|b', '---'], 0), undefined);
+test('[B:tables] ends the table at a plain line without a pipe and keeps it as a paragraph', () => {
+  const blocks = parseMarkdown('| A |\n| - |\n| 1 |\nAfter the table.\n');
+  assert.deepEqual(blocks, [table(['A'], [['1']]), { kind: 'paragraph', text: 'After the table.' }]);
 });

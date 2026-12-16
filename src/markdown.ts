@@ -44,8 +44,8 @@ function isDelimiterRow(line: string, columns: number): boolean {
   return cells.length === columns && cells.every((c) => DELIMITER_CELL.test(c));
 }
 
-// A table is a pipe row, a delimiter row with the same cell count, then body rows up to a blank
-// line or a heading. Returns the table and the index of the first line after it.
+// A table is a pipe row, a delimiter row with the same cell count, then body rows up to the first line
+// that is blank, a heading or has no bare pipe. Returns the table and the index of the first line after it.
 export function parseTable(lines: string[], start: number): { block: Block; next: number } | undefined {
   const head = lines[start];
   const delimiter = lines[start + 1];
@@ -54,7 +54,7 @@ export function parseTable(lines: string[], start: number): { block: Block; next
   if (header.length === 0 || !isDelimiterRow(delimiter, header.length)) return undefined;
   const rows: string[][] = [];
   let next = start + 2;
-  for (let line = lines[next]; line !== undefined && line !== '' && !HEADING.test(line); line = lines[++next]) {
+  for (let line = lines[next]; line !== undefined && line !== '' && !HEADING.test(line) && hasBarePipe(line); line = lines[++next]) {
     const cells = splitRow(line);
     rows.push(header.map((_, i) => cells[i] ?? ''));
   }
