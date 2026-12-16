@@ -1,4 +1,15 @@
-import { HeadingLevel as DocxHeading, Document, Packer, Paragraph } from 'docx';
+import {
+  BorderStyle,
+  HeadingLevel as DocxHeading,
+  Document,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from 'docx';
 import { parseMarkdown, type Block, type HeadingLevel } from './markdown.ts';
 
 const HEADINGS: Record<HeadingLevel, (typeof DocxHeading)[keyof typeof DocxHeading]> = {
@@ -11,13 +22,36 @@ const HEADINGS: Record<HeadingLevel, (typeof DocxHeading)[keyof typeof DocxHeadi
 };
 
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
-// It returns `Paragraph` today; a table returns a `Table`, so widen this type and the section `children` with it.
-function render(block: Block): Paragraph {
+const LINE = { style: BorderStyle.SINGLE, size: 4, color: 'auto' };
+const BORDERS = { top: LINE, bottom: LINE, left: LINE, right: LINE };
+
+function renderTable(header: string[], rows: string[][]): Table {
+  const row = (cells: string[], isHeader: boolean): TableRow =>
+    new TableRow({
+      tableHeader: isHeader,
+      children: cells.map(
+        (text) =>
+          new TableCell({
+            borders: BORDERS,
+            children: [new Paragraph({ children: [new TextRun({ text, bold: isHeader })] })],
+          }),
+      ),
+    });
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: { ...BORDERS, insideHorizontal: LINE, insideVertical: LINE },
+    rows: [row(header, true), ...rows.map((cells) => row(cells, false))],
+  });
+}
+
+function render(block: Block): Paragraph | Table {
   switch (block.kind) {
     case 'heading':
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
     case 'paragraph':
       return new Paragraph({ text: block.text });
+    case 'table':
+      return renderTable(block.header, block.rows);
   }
 }
 

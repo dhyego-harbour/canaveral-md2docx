@@ -19,3 +19,17 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('# C#\n'), />C#</);
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
+
+test('[B:tables] converts a pipe table', async () => {
+  const xml = await documentXml(
+    '| Name | Qty | Note |\n| --- | --- | --- |\n| a | 1 | x \\| y |\n| b | 2 |\n\nAfter.\n',
+  );
+  assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
+  assert.equal(xml.match(/<w:tr[ >]/g)?.length, 3);
+  assert.equal(xml.match(/<w:tc>/g)?.length, 9);
+  assert.equal(xml.match(/<w:tblHeader/g)?.length, 1);
+  assert.match(xml, /<w:b\/>/);
+  assert.match(xml, /w:val="single"/);
+  assert.match(xml, />x \| y</);
+  assert.match(xml, />After\.</);
+});
