@@ -38,7 +38,7 @@ export function splitRow(line: string): string[] {
 
 function isDelimiterRow(line: string, columns: number): boolean {
   const cells = splitRow(line);
-  return cells.length === columns && cells.every((cell) => DELIMITER_CELL.test(cell));
+  return columns > 0 && cells.length === columns && cells.every((cell) => DELIMITER_CELL.test(cell));
 }
 
 // Reads a table whose header is `lines[start]` (lines are already trimmed). Returns the block and the index
@@ -51,7 +51,7 @@ export function parseTable(lines: string[], start: number): { block: TableBlock;
   if (!isDelimiterRow(delimiter, header.length)) return undefined;
   const rows: string[][] = [];
   let next = start + 2;
-  for (let line = lines[next]; line !== undefined && line !== '' && line.includes('|'); line = lines[++next]) {
+  for (let line = lines[next]; line !== undefined && line !== '' && !HEADING.test(line); line = lines[++next]) {
     const cells = splitRow(line).slice(0, header.length);
     while (cells.length < header.length) cells.push('');
     rows.push(cells);
