@@ -19,6 +19,9 @@ test('[B:tables] accepts rows without outer pipes, including one column', () => 
 
 test('[B:tables] turns an escaped pipe into a literal pipe inside a cell', () => {
   assert.deepEqual(splitTableRow('| x \\| y | z |'), ['x | y', 'z']);
+  assert.deepEqual(parseMarkdown('| A | B |\n| --- | --- |\n| x \\| y | z |\n'), [
+    { kind: 'table', header: ['A', 'B'], rows: [['x | y', 'z']] },
+  ]);
 });
 
 test('[B:tables] pads short rows and drops extra cells', () => {
@@ -44,5 +47,19 @@ test('[B:tables] ends the table at a blank line or a heading', () => {
   assert.deepEqual(parseMarkdown('| A |\n| - |\n| 1 |\n## A | B\n'), [
     { kind: 'table', header: ['A'], rows: [['1']] },
     { kind: 'heading', level: 2, text: 'A | B' },
+  ]);
+});
+
+test('[B:tables] ends the table at a block quote, list item, fence or rule', () => {
+  for (const next of ['> After.', '- item', '1. item', '```', '***']) {
+    const blocks = parseMarkdown(`| A | B |\n| --- | --- |\n| 1 | 2 |\n${next}\n`);
+    assert.deepEqual(blocks[0], { kind: 'table', header: ['A', 'B'], rows: [['1', '2']] }, next);
+    assert.equal(blocks.length, 2, next);
+  }
+});
+
+test('[B:tables] keeps bare one-column body rows', () => {
+  assert.deepEqual(parseMarkdown('A |\n--- |\nfoo\nbar\n'), [
+    { kind: 'table', header: ['A'], rows: [['foo'], ['bar']] },
   ]);
 });

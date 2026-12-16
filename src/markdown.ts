@@ -31,6 +31,9 @@ export function splitTableRow(line: string): string[] {
   return cells.map((c) => c.trim());
 }
 
+// Lines that start another block and so end a table: headings, block quotes, fences, rules, list items.
+const BLOCK_START = /^(?:#{1,6}[ \t]|>|```|~~~|([-*_])(?:[ \t]*\1){2,}[ \t]*$|[-*+][ \t]|\d{1,9}[.)][ \t])/;
+
 const DELIMITER_CELL = /^:?-+:?$/;
 
 function isDelimiterRow(line: string, columns: number): boolean {
@@ -68,7 +71,7 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       const rows: string[][] = [];
       i += 2;
-      while (i < all.length && (all[i] ?? '') !== '' && !HEADING.test(all[i] ?? '')) {
+      while (i < all.length && (all[i] ?? '') !== '' && !BLOCK_START.test(all[i] ?? '')) {
         rows.push(fitRow(splitTableRow(all[i] ?? ''), header.length));
         i++;
       }
