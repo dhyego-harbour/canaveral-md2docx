@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import JSZip from 'jszip';
 import { convert } from '../src/convert.ts';
@@ -20,16 +22,16 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
 
-test('[B:tables] converts a pipe table', async () => {
-  const xml = await documentXml(
-    '| Name | Role | City |\n| --- | --- | --- |\n| Ada | Engineer | London |\n| Grace | Admiral |\n\nAfter.\n',
-  );
+test('[B:tables] converts the sample table to a full-width bordered Word table', async () => {
+  const markdown = await readFile(join(import.meta.dirname, '../samples/table.md'), 'utf8');
+  const xml = await documentXml(markdown);
   assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
   assert.equal(xml.match(/<w:tr[ >]/g)?.length, 3);
   assert.equal(xml.match(/<w:tc>/g)?.length, 9);
-  assert.match(xml, /<w:tblHeader\/>/);
-  assert.match(xml, /<w:b\/>/);
-  assert.match(xml, />Engineer</);
-  assert.match(xml, /w:type="pct"/);
-  assert.match(xml, />After\.</);
+  assert.equal(xml.match(/<w:tblHeader\/>/g)?.length, 1);
+  assert.equal(xml.match(/<w:b\/>/g)?.length, 3);
+  assert.match(xml, /<w:tblW [^>]*w:type="pct"/);
+  assert.match(xml, /<w:tblW [^>]*w:w="100%"/);
+  assert.match(xml, />New York</);
+  assert.match(xml, />After the table\.</);
 });

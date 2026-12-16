@@ -38,7 +38,7 @@ function renderTable(header: string[], rows: string[][]): Table {
       ),
     });
   return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    width: { size: '100%', type: WidthType.PERCENTAGE },
     borders: { ...BORDERS, insideHorizontal: LINE, insideVertical: LINE },
     rows: [row(header, true), ...rows.map((r) => row(r, false))],
   });

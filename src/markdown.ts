@@ -8,6 +8,7 @@ export type Block =
   | { kind: 'table'; header: string[]; rows: string[][] };
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
+const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
 const DELIMITER_CELL = /^:?-+:?$/;
 
 // Splits a pipe row into trimmed cells. Outer pipes are optional and an escaped pipe is a literal one.
@@ -61,7 +62,7 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'heading', level: heading[1].length as HeadingLevel, text: heading[2] });
       continue;
     }
-    if (line.includes('|')) {
+    if (UNESCAPED_PIPE.test(line)) {
       const header = splitRow(line);
       if (isDelimiterRow(all[i + 1] ?? '', header.length)) {
         flush();
@@ -69,7 +70,7 @@ export function parseMarkdown(source: string): Block[] {
         i += 2;
         for (; i < all.length; i++) {
           const row = all[i] ?? '';
-          if (row === '' || !row.includes('|')) break;
+          if (!UNESCAPED_PIPE.test(row) || HEADING.test(row)) break;
           rows.push(fit(splitRow(row), header.length));
         }
         i--;
