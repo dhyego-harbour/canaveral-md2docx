@@ -19,3 +19,18 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('# C#\n'), />C#</);
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
+
+test('[B:tables] converts a pipe table', async () => {
+  const xml = await documentXml(
+    '| Region | Units | Revenue |\n| --- | --- | --- |\n| North | 120 | 4,800 |\n| South | 95 | 3,990 |\n\nAfter.\n',
+  );
+  assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
+  assert.equal(xml.match(/<w:tr>/g)?.length, 3);
+  assert.equal(xml.match(/<w:tc>/g)?.length, 9);
+  assert.equal(xml.match(/<w:tblHeader\/>/g)?.length, 1);
+  assert.match(xml, /<w:b\/>[^]*?Region/);
+  assert.match(xml, /<w:tblBorders>/);
+  assert.match(xml, /4,800/);
+  // Without a delimiter row the pipes stay a paragraph.
+  assert.doesNotMatch(await documentXml('| a | b |\n| c | d |\n'), /<w:tbl>/);
+});
