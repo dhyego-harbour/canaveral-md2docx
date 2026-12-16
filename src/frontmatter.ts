@@ -141,13 +141,25 @@ function flowNode(f: Flow): boolean {
   return plain(f);
 }
 
-// A quoted or plain key followed by `:` and a space or the end of the line.
-const KEY = /^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#&*!|>'"%@`{[\],?:-][^:]*?|[?:-][^\s:][^:]*?))\s*:(?=\s|$)/;
+const QUOTED_KEY = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s*:(?=\s|$)/;
+const PLAIN_START = /^(?:[^\s#&*!|>'"%@`{[\],?:-]|[?:-][^\s])/;
+
+// A quoted or plain key followed by `:` and a space or the end of the line. A plain key may hold a `:` that is
+// not followed by whitespace, as in `url:http: value`.
+function keyOf(content: string): { key: string; length: number } | undefined {
+  const quotedKey = QUOTED_KEY.exec(content);
+  if (quotedKey?.[1] !== undefined) return { key: quotedKey[1], length: quotedKey[0].length };
+  if (!PLAIN_START.test(content)) return undefined;
+  const colon = /:(?=\s|$)/.exec(content);
+  if (colon === null) return undefined;
+  const key = content.slice(0, colon.index).trimEnd();
+  return key === '' ? undefined : { key, length: colon.index + 1 };
+}
 const SEQ = /^-(?:\s|$)/;
 const EXPLICIT = /^\?(?:\s|$)/;
 
 function looksLikeMapping(content: string): boolean {
-  return EXPLICIT.test(content) || KEY.test(content);
+  return EXPLICIT.test(content) || keyOf(content) !== undefined;
 }
 
 class Reader {
@@ -280,11 +292,11 @@ class Reader {
         count++;
         continue;
       }
-      const match = KEY.exec(content);
-      if (match?.[1] === undefined) return false;
-      rest = content.slice(match[0].length).trim();
-      if (keys.has(match[1])) return false;
-      keys.add(match[1]);
+      const found = keyOf(content);
+      if (found === undefined) return false;
+      rest = content.slice(found.length).trim();
+      if (keys.has(found.key)) return false;
+      keys.add(found.key);
       if (!(rest === '' ? (this.i++, this.nested(indent)) : this.value(rest, indent))) return false;
       count++;
     }

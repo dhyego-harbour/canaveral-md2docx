@@ -57,6 +57,16 @@ test('[B:rules] treats an indented --- as text, not a rule or an underline', () 
   assert.deepEqual(parseMarkdown('    ---\n'), [para('---')]);
   assert.deepEqual(parseMarkdown('Title\n    ---\n'), [para('Title ---')]);
   assert.deepEqual(parseMarkdown('   ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('- Item\n      ---\n'), [para('- Item ---')]);
+  assert.deepEqual(parseMarkdown('- Item\n   ---\n'), [h2('Item')]);
+});
+
+test('[B:rules] ends a list fence at the end of its list item', () => {
+  assert.deepEqual(parseMarkdown('- ```\n  literal\n\n---\n'), [{ kind: 'code', lines: ['  literal', ''] }, RULE]);
+});
+
+test('[B:rules] accepts plain keys that hold a colon without a space', () => {
+  assert.deepEqual(parseMarkdown('---\nurl:http: value\n---\n\nBody\n'), [para('Body')]);
 });
 
 test('[B:rules] skips valid YAML front matter', () => {

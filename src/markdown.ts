@@ -123,6 +123,7 @@ export function parseMarkdown(source: string): Block[] {
   let lines: string[] = [];
   let para: Prefix | undefined;
   let listOpen = false;
+  let listOffset = 0;
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
@@ -136,10 +137,16 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
-    if (prefix.markers > 0) listOpen = true;
-    else if (prefix.quotes === 0 && prefix.indent === 0) listOpen = false;
-    // Four columns of indentation make indented code, which neither opens a fence nor forms a rule.
-    const code = prefix.indent >= 4 && !listOpen;
+    if (prefix.markers > 0) {
+      listOpen = true;
+      listOffset = prefix.offset;
+    } else if (prefix.quotes === 0 && prefix.indent === 0) {
+      listOpen = false;
+      listOffset = 0;
+    }
+    // Four columns beyond the active list item's content margin make indented code, which neither opens a fence
+    // nor forms a rule.
+    const code = prefix.indent - (listOpen && prefix.markers === 0 ? listOffset : 0) >= 4;
     const fence = code ? undefined : fenceOf(prefix.text);
     if (fence !== undefined) {
       flush();
@@ -147,6 +154,11 @@ export function parseMarkdown(source: string): Block[] {
       for (i++; i < all.length; i++) {
         const inner = unquote(raw[i] ?? '', prefix.quotes);
         if (inner === undefined) {
+          i--;
+          break;
+        }
+        // A line dedented below the list item's content margin ends the item, and so the fence.
+        if (prefix.markers > 0 && inner.trim() !== '' && inner.length - inner.trimStart().length < prefix.offset) {
           i--;
           break;
         }
