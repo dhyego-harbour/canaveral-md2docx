@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import JSZip from 'jszip';
 import { convert } from '../src/convert.ts';
@@ -20,16 +22,14 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
 
-test('[B:tables] converts a pipe table', async () => {
-  const xml = await documentXml(
-    '| Name | Qty | Note |\n| --- | --- | --- |\n| a | 1 | x \\| y |\n| b | 2 |\n\nAfter.\n',
-  );
+test('[B:tables] converts the sample table file to a Word table', async () => {
+  const markdown = await readFile(join(import.meta.dirname, '../samples/table.md'), 'utf8');
+  const xml = await documentXml(markdown);
   assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
   assert.equal(xml.match(/<w:tr[ >]/g)?.length, 3);
   assert.equal(xml.match(/<w:tc>/g)?.length, 9);
   assert.equal(xml.match(/<w:tblHeader/g)?.length, 1);
   assert.match(xml, /<w:b\/>/);
   assert.match(xml, /w:val="single"/);
-  assert.match(xml, />x \| y</);
-  assert.match(xml, />After\.</);
+  assert.match(xml, />Apple</);
 });

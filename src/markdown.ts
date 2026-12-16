@@ -68,7 +68,7 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       const rows: string[][] = [];
       i += 2;
-      while (i < all.length && (all[i] ?? '').includes('|')) {
+      while (i < all.length && (all[i] ?? '') !== '' && !HEADING.test(all[i] ?? '')) {
         rows.push(fitRow(splitTableRow(all[i] ?? ''), header.length));
         i++;
       }
