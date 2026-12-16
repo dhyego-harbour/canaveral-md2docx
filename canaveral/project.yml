@@ -17,8 +17,7 @@ roles:
       - steer-build
 members:
   U09JAFJQT08: owner
-protectedPaths:
-  - samples/
+protectedPaths: []
 gateCommands: []
 timeZone: UTC
 reports:
