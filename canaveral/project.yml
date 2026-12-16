@@ -11,6 +11,10 @@ roles:
   design:
     permissions:
       - review-design
+  tech-lead:
+    permissions:
+      - request-features
+      - steer-build
 members:
   U09JAFJQT08: owner
 protectedPaths: []
