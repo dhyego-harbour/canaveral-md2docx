@@ -132,7 +132,8 @@ test('[B:horizontal-rules] finds a rule on a list continuation line at the conte
 });
 
 test('[B:horizontal-rules] treats a quote-only line as blank', () => {
-  assert.deepEqual(parseMarkdown('> text\n>\n> ---\n'), [{ kind: 'paragraph', text: '> text' }, RULE]);
+  assert.deepEqual(parseMarkdown('> text\n>\n> ---\n'), [{ kind: 'paragraph', text: '> text >' }, RULE]);
+  assert.deepEqual(parseMarkdown('> text\n>\nmore\n'), [{ kind: 'paragraph', text: '> text > more' }]);
 });
 
 test('[B:horizontal-rules] finds a fence in a list item inside a blockquote', () => {
@@ -144,10 +145,32 @@ test('[B:horizontal-rules] finds a fence in a list item inside a blockquote', ()
 
 test('[B:horizontal-rules] keeps a setext candidate inside its container', () => {
   assert.deepEqual(parseMarkdown('Outside\n> Quoted\n---\n'), [
-    { kind: 'paragraph', text: 'Outside' },
-    { kind: 'paragraph', text: '> Quoted' },
+    { kind: 'paragraph', text: 'Outside > Quoted' },
     RULE,
   ]);
+  assert.deepEqual(parseMarkdown('Outside\n> Quoted\n'), [{ kind: 'paragraph', text: 'Outside > Quoted' }]);
+  assert.deepEqual(parseMarkdown('Outside\n> Quoted\n> ---\n'), [
+    { kind: 'paragraph', text: 'Outside' },
+    { kind: 'heading', level: 2, text: 'Quoted' },
+  ]);
+});
+
+test('[B:horizontal-rules] underlines only the sibling list item that holds the dashes', () => {
+  assert.deepEqual(parseMarkdown('- First\n- Second\n  ---\n'), [
+    { kind: 'paragraph', text: '- First' },
+    { kind: 'heading', level: 2, text: 'Second' },
+  ]);
+  assert.deepEqual(parseMarkdown('- First\n- Second\n---\n'), [{ kind: 'paragraph', text: '- First - Second' }, RULE]);
+});
+
+test('[B:horizontal-rules] reads front matter as a full YAML mapping', () => {
+  const body = [{ kind: 'paragraph', text: 'Body' }];
+  for (const yaml of ['{title: x}', 'title: x\ntags:\n  - a\n  - b', 'a:\n- x\n- y: 1\n  z: 2', 'a: >-\n  folded\n  text\nb: &id 1', 'a: [1,\n  2]\n# note']) {
+    assert.deepEqual(parseMarkdown(`---\n${yaml}\n---\nBody\n`), body, yaml);
+  }
+  for (const yaml of ['title: [1, 2}', 'title: {a: 1]', 'a: b: c', 'a: 1\na: 2', 'a: 1\n  b: 2', '- a\n- b', 'just text', 'a: "\\q"']) {
+    assert.deepEqual(parseMarkdown(`---\n${yaml}\n---\nBody\n`)[0], RULE, yaml);
+  }
 });
 
 test('[B:horizontal-rules] reads a tab after a list marker', () => {

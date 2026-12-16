@@ -1,5 +1,7 @@
 // A tiny Markdown reader. Today it knows headings, paragraphs, pipe tables, code and rules; a new block kind
 // adds a member to `Block` and a case in `parseMarkdown`, and `convert.ts` renders it.
+import { isYamlMapping } from './yaml.ts';
+
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type Block =
@@ -15,8 +17,6 @@ const DELIMITER_CELL = /^:?-+:?$/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const SETEXT_H2 = /^-+$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const PLAIN_KEY = /^[^\s#:'"-].*?:(?=\s|$)/;
-const QUOTED_KEY_END = /^[ \t]*:(?=\s|$)/;
 const QUOTE_PREFIX = /^ {0,3}>( ?)/;
 const LIST_PREFIX = /^( {0,3})(?:[-+*]|\d{1,9}[.)])([ \t]+|$)/;
 
@@ -94,85 +94,13 @@ function isThematicBreak(line: string): boolean {
   return false;
 }
 
-// Reads a mapping key at the start of a line and returns the text after its colon. A quoted key may
-// contain colons; a plain key ends at the first colon followed by whitespace.
-function readKey(text: string): string | undefined {
-  const quote = text[0];
-  if (quote === '"' || quote === "'") {
-    for (let i = 1; i < text.length; i++) {
-      if (quote === '"' && text[i] === '\\') i++;
-      else if (quote === "'" && text[i] === "'" && text[i + 1] === "'") i++;
-      else if (text[i] === quote) {
-        const end = QUOTED_KEY_END.exec(text.slice(i + 1));
-        return end === null ? undefined : text.slice(i + 1 + end[0].length);
-      }
-    }
-    return undefined;
-  }
-  const key = PLAIN_KEY.exec(text);
-  return key === null ? undefined : text.slice(key[0].length);
-}
-
-// Tracks open quotes and flow collections across lines. Returns false for text after a closed top-level
-// quoted scalar.
-function scanValue(value: string, state: { quote: string; depth: number }): boolean {
-  let prev = state.depth > 0 ? ',' : '';
-  let closed = false;
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i] ?? '';
-    if (state.quote !== '') {
-      if (state.quote === '"' && ch === '\\') i++;
-      else if (ch === "'" && state.quote === "'" && value[i + 1] === "'") i++;
-      else if (ch === state.quote) {
-        state.quote = '';
-        prev = ch;
-        closed = state.depth === 0;
-      }
-      continue;
-    }
-    if (ch === '#' && (i === 0 || /\s/.test(value[i - 1] ?? ''))) break;
-    if (/\s/.test(ch)) continue;
-    if (closed) return false;
-    if ((ch === '"' || ch === "'") && (prev === '' || '[{,:'.includes(prev))) state.quote = ch;
-    else if (ch === '[' || ch === '{') state.depth++;
-    else if (ch === ']' || ch === '}') state.depth = Math.max(0, state.depth - 1);
-    prev = ch;
-  }
-  return true;
-}
-
-// Checks the lines between front matter delimiters as one YAML mapping: every unindented line is a comment,
-// a top-level key or a list item after a key, there is at least one key, and quoted scalars and flow
-// collections are closed.
-function isYamlBlock(body: string[]): boolean {
-  let keys = 0;
-  const state = { quote: '', depth: 0 };
-  for (const line of body) {
-    const text = line.trimEnd();
-    const open = state.quote !== '' || state.depth > 0;
-    if (!open && (text.trim() === '' || text.trim().startsWith('#'))) continue;
-    if (open) {
-      if (!scanValue(text, state)) return false;
-    } else if (indentOf(text) === 0) {
-      const value = readKey(text);
-      if (value === undefined) {
-        if (keys === 0 || !/^-(?:\s|$)/.test(text)) return false;
-      } else {
-        keys++;
-        if (/^\s*["'[{]/.test(value) && !scanValue(value, state)) return false;
-      }
-    }
-  }
-  return keys > 0 && state.depth === 0 && state.quote === '';
-}
-
 // YAML front matter is `---` on the first line up to the next unindented `---` or `...`; returns the index
 // after it. The block between must read as YAML, otherwise the opening `---` is a rule.
 function frontMatterEnd(all: string[]): number {
   if (all[0]?.trimEnd() !== '---') return 0;
   for (let i = 1; i < all.length; i++) {
     const line = all[i]?.trimEnd();
-    if (line === '---' || line === '...') return isYamlBlock(all.slice(1, i)) ? i + 1 : 0;
+    if (line === '---' || line === '...') return isYamlMapping(all.slice(1, i)) ? i + 1 : 0;
   }
   return 0;
 }
@@ -233,6 +161,9 @@ export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
   let bodies: string[] = [];
+  // The setext candidate is the tail of the buffer that a `---` could underline: the lines since the last
+  // list item, or quote depth change, started a new container. The earlier lines stay in the paragraph.
+  let candidate = 0;
   let bufferQuotes = 0;
   let bufferWidth = 0;
   let active: Container[] = [];
@@ -241,6 +172,7 @@ export function parseMarkdown(source: string): Block[] {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
     bodies = [];
+    candidate = 0;
   };
   // Source whitespace matters for block structure and code, so lines are only trimmed where text is read.
   const src = source.replace(/\r\n?/g, '\n').split('\n');
@@ -256,13 +188,6 @@ export function parseMarkdown(source: string): Block[] {
     const found = containersOf(text);
     const { containers } = found;
     let rest = found.rest;
-    // A quote marker with nothing after it is a blank line.
-    if (rest.trim() === '' && containers[containers.length - 1]?.quote === true) {
-      flush();
-      continue;
-    }
-    // A quote opens a new block, so it cannot continue an earlier paragraph.
-    if (lines.length > 0 && QUOTE_PREFIX.test(text) && containers.filter((c) => c.quote).length !== bufferQuotes) flush();
     // A continuation line without its own list marker sits inside the list item the previous lines opened,
     // so a fence or rule on it is read relative to that item's content offset.
     let fenceContainers = containers;
@@ -292,12 +217,13 @@ export function parseMarkdown(source: string): Block[] {
     // Dashes only underline a plain paragraph; after a list item they are a rule unless indented into the
     // item's content, which starts `bufferWidth` columns in.
     const setext =
-      lines.length > 0 && SETEXT_H2.test(rest.trim()) && !hasList && quotes === bufferQuotes &&
+      lines.length > candidate && SETEXT_H2.test(rest.trim()) && !hasList && quotes === bufferQuotes &&
       indent >= bufferWidth && indent - bufferWidth < 4;
     if (setext) {
-      blocks.push({ kind: 'heading', level: 2, text: bodies.join(' ') });
-      lines = [];
-      bodies = [];
+      const heading = bodies.slice(candidate).join(' ');
+      lines = lines.slice(0, candidate);
+      flush();
+      blocks.push({ kind: 'heading', level: 2, text: heading });
       continue;
     }
     if (isThematicBreak(inner ?? text)) {
@@ -339,12 +265,15 @@ export function parseMarkdown(source: string): Block[] {
         continue;
       }
     }
-    if (lines.length === 0) {
+    if (lines.length === 0 || hasList || quotes !== bufferQuotes) {
+      candidate = lines.length;
       bufferQuotes = quotes;
       bufferWidth = containers.reduce((sum, c) => sum + (c.quote ? 0 : c.width), 0);
     }
     lines.push(line);
     bodies.push(rest.trim());
+    // A quote marker with nothing after it is a blank line inside the quote, so nothing before it is underlined.
+    if (rest.trim() === '' && containers[containers.length - 1]?.quote === true) candidate = lines.length;
   }
   flush();
   return blocks;
