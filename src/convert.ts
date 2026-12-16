@@ -51,6 +51,15 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
     case 'paragraph':
       return new Paragraph({ text: block.text });
+    case 'rule':
+      return new Paragraph({
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+        spacing: { before: 120, after: 120 },
+      });
+    case 'code':
+      return new Paragraph({
+        children: block.lines.map((text, i) => new TextRun({ text, font: 'Courier New', break: i > 0 ? 1 : 0 })),
+      });
     case 'table':
       return renderTable(block.header, block.rows);
   }

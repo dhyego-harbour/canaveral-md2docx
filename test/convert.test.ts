@@ -22,6 +22,12 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
 
+test('[B:rules] converts --- into a bordered empty paragraph between two paragraphs', async () => {
+  const xml = await documentXml('Above\n\n---\n\nBelow\n');
+  assert.match(xml, />Above<.*<w:p>(?:(?!<w:r>).)*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*<\/w:p>.*>Below</s);
+  assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
+});
+
 test('[B:tables] converts the sample table to a full-width bordered Word table', async () => {
   const markdown = await readFile(join(import.meta.dirname, '../samples/table.md'), 'utf8');
   const xml = await documentXml(markdown);
