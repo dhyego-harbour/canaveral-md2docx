@@ -108,16 +108,51 @@ test('[B:horizontal-rules] does not treat front matter delimiters as rules', () 
   ]);
   // An indented --- inside a block scalar does not end the front matter.
   assert.deepEqual(parseMarkdown('---\nnote: |\n  ---\n  more\n---\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\n\ntitle: x\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
 });
 
-test('[B:horizontal-rules] checks front matter as a whole block', () => {
-  assert.deepEqual(parseMarkdown('---\nText: [unfinished\n\n---\n\nAfter\n'), [
+test('[B:horizontal-rules] validates the whole front matter block as YAML', () => {
+  for (const key of ['"a:b": 1', '"a: b": 1', "'a:b': 1", 'a:b: 1', 'list: ["x", \'y\']']) {
+    assert.deepEqual(parseMarkdown(`---\n${key}\n---\nBody\n`), [{ kind: 'paragraph', text: 'Body' }]);
+  }
+  assert.deepEqual(parseMarkdown('---\ntitle: "unterminated\n---\nBody\n'), [
     RULE,
-    { kind: 'paragraph', text: 'Text: [unfinished' },
-    RULE,
-    { kind: 'paragraph', text: 'After' },
+    { kind: 'heading', level: 2, text: 'title: "unterminated' },
+    { kind: 'paragraph', text: 'Body' },
   ]);
-  assert.deepEqual(parseMarkdown('---\n\ntitle: x\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\ntitle: "a" b\n---\n\nBody\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'title: "a" b' },
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+});
+
+test('[B:horizontal-rules] finds a rule on a list continuation line at the content offset', () => {
+  assert.deepEqual(parseMarkdown('10. item\n\n    ---\n'), [{ kind: 'paragraph', text: '10. item' }, RULE]);
+});
+
+test('[B:horizontal-rules] treats a quote-only line as blank', () => {
+  assert.deepEqual(parseMarkdown('> text\n>\n> ---\n'), [{ kind: 'paragraph', text: '> text' }, RULE]);
+});
+
+test('[B:horizontal-rules] finds a fence in a list item inside a blockquote', () => {
+  assert.deepEqual(parseMarkdown('> - item\n>     ```\n>   ---\n>     ```\n'), [
+    { kind: 'paragraph', text: '> - item' },
+    { kind: 'code', lines: ['---'] },
+  ]);
+});
+
+test('[B:horizontal-rules] keeps a setext candidate inside its container', () => {
+  assert.deepEqual(parseMarkdown('Outside\n> Quoted\n---\n'), [
+    { kind: 'paragraph', text: 'Outside' },
+    { kind: 'paragraph', text: '> Quoted' },
+    RULE,
+  ]);
+});
+
+test('[B:horizontal-rules] reads a tab after a list marker', () => {
+  assert.deepEqual(parseMarkdown('-\t***\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('1.\t---\n'), [RULE]);
 });
 
 test('[B:horizontal-rules] finds fences opened inside a list item on a continuation line', () => {

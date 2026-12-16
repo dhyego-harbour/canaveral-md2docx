@@ -15,9 +15,10 @@ const DELIMITER_CELL = /^:?-+:?$/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const SETEXT_H2 = /^-+$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const FRONT_MATTER_KEY = /^[^\s#:-][^:]*:(?:\s|$)/;
+const PLAIN_KEY = /^[^\s#:'"-].*?:(?=\s|$)/;
+const QUOTED_KEY_END = /^[ \t]*:(?=\s|$)/;
 const QUOTE_PREFIX = /^ {0,3}>( ?)/;
-const LIST_PREFIX = /^( {0,3})(?:[-+*]|\d{1,9}[.)])( +|$)/;
+const LIST_PREFIX = /^( {0,3})(?:[-+*]|\d{1,9}[.)])([ \t]+|$)/;
 
 // One container prefix: a blockquote marker, or a list marker with the width of its content offset.
 type Container = { quote: true } | { quote: false; width: number };
@@ -63,11 +64,15 @@ function stripContainer(line: string): { container: Container; rest: string } | 
   if (quote !== null) return { container: { quote: true }, rest: line.slice(quote[0].length) };
   const list = LIST_PREFIX.exec(line);
   if (list === null) return undefined;
-  const spaces = list[2] ?? '';
+  const markerEnd = list[0].length - (list[2] ?? '').length;
+  // The whitespace after the marker counts in columns, with a tab running to the next multiple of four.
+  let col = markerEnd;
+  for (const ch of list[2] ?? '') col += ch === '\t' ? 4 - (col % 4) : 1;
   // Five or more spaces after the marker start indented code, so the content offset is one space.
-  const used = spaces.length > 4 ? 1 : spaces.length;
-  const width = list[0].length - spaces.length + used;
-  return { container: { quote: false, width }, rest: line.slice(width) };
+  const spaces = col - markerEnd;
+  const used = spaces > 4 ? 1 : spaces;
+  const rest = eatColumns(' '.repeat(markerEnd) + line.slice(markerEnd), markerEnd + used).rest;
+  return { container: { quote: false, width: markerEnd + used }, rest };
 }
 
 function containersOf(line: string): { containers: Container[]; rest: string } {
@@ -89,30 +94,76 @@ function isThematicBreak(line: string): boolean {
   return false;
 }
 
-// Checks the lines between front matter delimiters as one YAML block: every line is a comment, a top-level
-// key, a list item or an indented continuation, there is at least one key, and flow collections are closed.
+// Reads a mapping key at the start of a line and returns the text after its colon. A quoted key may
+// contain colons; a plain key ends at the first colon followed by whitespace.
+function readKey(text: string): string | undefined {
+  const quote = text[0];
+  if (quote === '"' || quote === "'") {
+    for (let i = 1; i < text.length; i++) {
+      if (quote === '"' && text[i] === '\\') i++;
+      else if (quote === "'" && text[i] === "'" && text[i + 1] === "'") i++;
+      else if (text[i] === quote) {
+        const end = QUOTED_KEY_END.exec(text.slice(i + 1));
+        return end === null ? undefined : text.slice(i + 1 + end[0].length);
+      }
+    }
+    return undefined;
+  }
+  const key = PLAIN_KEY.exec(text);
+  return key === null ? undefined : text.slice(key[0].length);
+}
+
+// Tracks open quotes and flow collections across lines. Returns false for text after a closed top-level
+// quoted scalar.
+function scanValue(value: string, state: { quote: string; depth: number }): boolean {
+  let prev = state.depth > 0 ? ',' : '';
+  let closed = false;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i] ?? '';
+    if (state.quote !== '') {
+      if (state.quote === '"' && ch === '\\') i++;
+      else if (ch === "'" && state.quote === "'" && value[i + 1] === "'") i++;
+      else if (ch === state.quote) {
+        state.quote = '';
+        prev = ch;
+        closed = state.depth === 0;
+      }
+      continue;
+    }
+    if (ch === '#' && (i === 0 || /\s/.test(value[i - 1] ?? ''))) break;
+    if (/\s/.test(ch)) continue;
+    if (closed) return false;
+    if ((ch === '"' || ch === "'") && (prev === '' || '[{,:'.includes(prev))) state.quote = ch;
+    else if (ch === '[' || ch === '{') state.depth++;
+    else if (ch === ']' || ch === '}') state.depth = Math.max(0, state.depth - 1);
+    prev = ch;
+  }
+  return true;
+}
+
+// Checks the lines between front matter delimiters as one YAML mapping: every unindented line is a comment,
+// a top-level key or a list item after a key, there is at least one key, and quoted scalars and flow
+// collections are closed.
 function isYamlBlock(body: string[]): boolean {
   let keys = 0;
-  let depth = 0;
+  const state = { quote: '', depth: 0 };
   for (const line of body) {
     const text = line.trimEnd();
-    if (text.trim() === '' || text.trim().startsWith('#')) continue;
-    if (depth === 0 && indentOf(text) === 0) {
-      if (FRONT_MATTER_KEY.test(text)) keys++;
-      else if (keys === 0 || !/^-(?:\s|$)/.test(text)) return false;
-    }
-    const value = depth === 0 ? text.slice(text.indexOf(':') + 1).trim() : text;
-    if (depth > 0 || /^[[{]/.test(value)) {
-      let quote = '';
-      for (const ch of value) {
-        if (quote !== '') quote = ch === quote ? '' : quote;
-        else if (ch === '"' || ch === "'") quote = ch;
-        else if (ch === '[' || ch === '{') depth++;
-        else if (ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+    const open = state.quote !== '' || state.depth > 0;
+    if (!open && (text.trim() === '' || text.trim().startsWith('#'))) continue;
+    if (open) {
+      if (!scanValue(text, state)) return false;
+    } else if (indentOf(text) === 0) {
+      const value = readKey(text);
+      if (value === undefined) {
+        if (keys === 0 || !/^-(?:\s|$)/.test(text)) return false;
+      } else {
+        keys++;
+        if (/^\s*["'[{]/.test(value) && !scanValue(value, state)) return false;
       }
     }
   }
-  return keys > 0 && depth === 0;
+  return keys > 0 && state.depth === 0 && state.quote === '';
 }
 
 // YAML front matter is `---` on the first line up to the next unindented `---` or `...`; returns the index
@@ -205,10 +256,19 @@ export function parseMarkdown(source: string): Block[] {
     const found = containersOf(text);
     const { containers } = found;
     let rest = found.rest;
-    // A fence on a continuation line sits inside the list item the previous lines opened.
+    // A quote marker with nothing after it is a blank line.
+    if (rest.trim() === '' && containers[containers.length - 1]?.quote === true) {
+      flush();
+      continue;
+    }
+    // A quote opens a new block, so it cannot continue an earlier paragraph.
+    if (lines.length > 0 && QUOTE_PREFIX.test(text) && containers.filter((c) => c.quote).length !== bufferQuotes) flush();
+    // A continuation line without its own list marker sits inside the list item the previous lines opened,
+    // so a fence or rule on it is read relative to that item's content offset.
     let fenceContainers = containers;
-    if (containers.length === 0 && active.length > 0) {
-      const inner = unwrap(text, active);
+    let inner: string | undefined;
+    if (active.length > 0 && !containers.some((c) => !c.quote)) {
+      inner = unwrap(text, active);
       if (inner === undefined) active = [];
       else if (FENCE_OPEN.test(inner)) {
         fenceContainers = active;
@@ -240,7 +300,7 @@ export function parseMarkdown(source: string): Block[] {
       bodies = [];
       continue;
     }
-    if (isThematicBreak(text)) {
+    if (isThematicBreak(inner ?? text)) {
       flush();
       blocks.push({ kind: 'thematicBreak' });
       afterList = false;
