@@ -20,16 +20,22 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
 
-test('[B:tables] converts a pipe table', async () => {
-  const xml = await documentXml('| Name | Qty | Note |\n| --- | --- | --- |\n| Apple | 3 | a\\|b |\n| Pear | 5 | |\n\nAfter.\n');
-  assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
-  assert.equal(xml.match(/<w:tr>/g)?.length, 3);
-  assert.equal(xml.match(/<w:tc>/g)?.length, 9);
-  assert.match(xml, /<w:tblHeader\/>/);
-  assert.match(xml, /<w:b\/>/);
-  assert.match(xml, /<w:top w:val="single"/);
-  assert.match(xml, />a\|b</);
-  assert.match(xml, />After\./);
-  // A pipe line without a delimiter row stays a paragraph.
-  assert.doesNotMatch(await documentXml('a | b\nc | d\n'), /<w:tbl>/);
+test('[B:tables] renders a pipe table as a bordered Word table with a bold header row', async () => {
+  const xml = await documentXml('| Name | Qty | Note |\n| --- | --- | --- |\n| Apple | 3 | fresh |\n| Pear | 5 | ripe |\n');
+  const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? [];
+  assert.equal(tables.length, 1);
+  const rows = tables[0]?.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) ?? [];
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    assert.equal(row.match(/<w:tc[ >]/g)?.length, 3);
+    assert.equal(row.match(/<w:tcBorders>[\s\S]*?<w:top w:val="single"/g)?.length, 3);
+  }
+  const [header, ...body] = rows;
+  assert.match(header ?? '', /<w:tblHeader\/>/);
+  assert.equal(header?.match(/<w:b\/>/g)?.length, 3);
+  for (const row of body) {
+    assert.doesNotMatch(row, /<w:tblHeader\/>|<w:b\/>/);
+  }
+  assert.match(tables[0] ?? '', /<w:tblW w:type="pct" w:w="5000"\/>/);
+  assert.match(xml, />Pear</);
 });

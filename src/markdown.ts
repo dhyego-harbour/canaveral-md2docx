@@ -34,22 +34,27 @@ export function splitRow(line: string): string[] {
   return cells.map((c) => c.trim());
 }
 
+// An escaped pipe is cell text, so only a bare pipe can mark a line as a table row.
+function hasBarePipe(line: string): boolean {
+  return line.replaceAll('\\|', '').includes('|');
+}
+
 function isDelimiterRow(line: string, columns: number): boolean {
   const cells = splitRow(line);
   return cells.length === columns && cells.every((c) => DELIMITER_CELL.test(c));
 }
 
 // A table is a pipe row, a delimiter row with the same cell count, then body rows up to a blank
-// or pipe-less line. Returns the table and the index of the first line after it.
+// line or a heading. Returns the table and the index of the first line after it.
 export function parseTable(lines: string[], start: number): { block: Block; next: number } | undefined {
   const head = lines[start];
   const delimiter = lines[start + 1];
-  if (head === undefined || delimiter === undefined || !head.includes('|')) return undefined;
+  if (head === undefined || delimiter === undefined || !hasBarePipe(head)) return undefined;
   const header = splitRow(head);
-  if (!isDelimiterRow(delimiter, header.length)) return undefined;
+  if (header.length === 0 || !isDelimiterRow(delimiter, header.length)) return undefined;
   const rows: string[][] = [];
   let next = start + 2;
-  for (let line = lines[next]; line?.includes('|'); line = lines[++next]) {
+  for (let line = lines[next]; line !== undefined && line !== '' && !HEADING.test(line); line = lines[++next]) {
     const cells = splitRow(line);
     rows.push(header.map((_, i) => cells[i] ?? ''));
   }
