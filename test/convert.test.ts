@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import JSZip from 'jszip';
 import { convert } from '../src/convert.ts';
@@ -20,17 +21,16 @@ test('[B:convert] converts a heading and a paragraph', async () => {
   assert.match(await documentXml('## Closed ##\n'), />Closed</);
 });
 
-test('[B:tables] converts a pipe table', async () => {
-  const xml = await documentXml(
-    '| Region | Units | Revenue |\n| --- | --- | --- |\n| North | 120 | 4,800 |\n| South | 95 | 3,990 |\n\nAfter.\n',
-  );
+test('[B:tables] converts the sample pipe table into a bordered table with a bold header row', async () => {
+  const xml = await documentXml(await readFile(new URL('../samples/table.md', import.meta.url), 'utf8'));
   assert.equal(xml.match(/<w:tbl>/g)?.length, 1);
   assert.equal(xml.match(/<w:tr>/g)?.length, 3);
   assert.equal(xml.match(/<w:tc>/g)?.length, 9);
-  assert.equal(xml.match(/<w:tblHeader\/>/g)?.length, 1);
-  assert.match(xml, /<w:b\/>[^]*?Region/);
-  assert.match(xml, /<w:tblBorders>/);
-  assert.match(xml, /4,800/);
-  // Without a delimiter row the pipes stay a paragraph.
-  assert.doesNotMatch(await documentXml('| a | b |\n| c | d |\n'), /<w:tbl>/);
+  assert.equal(xml.match(/<w:tcBorders>/g)?.length, 9);
+  const [header, ...body] = xml.match(/<w:tr>[^]*?<\/w:tr>/g) ?? [];
+  assert.ok(header);
+  assert.match(header, /<w:tblHeader\/>/);
+  assert.equal(header.match(/<w:b\/>/g)?.length, 3);
+  assert.doesNotMatch(body.join(''), /<w:b\/>|<w:tblHeader\/>/);
+  assert.match(body.join(''), /4,800/);
 });

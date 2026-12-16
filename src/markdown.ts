@@ -14,21 +14,23 @@ const DELIMITER_CELL = /^:?-+:?$/;
 export function splitRow(line: string): string[] {
   const cells: string[] = [];
   let current = '';
-  for (let i = 0; i < line.length; i++) {
+  let afterSeparator = false;
+  for (let i = line.startsWith('|') ? 1 : 0; i < line.length; i++) {
     const ch = line[i];
+    afterSeparator = false;
     if (ch === '\\' && line[i + 1] === '|') {
       current += '|';
       i++;
     } else if (ch === '|') {
       cells.push(current);
       current = '';
+      afterSeparator = true;
     } else {
       current += ch;
     }
   }
-  cells.push(current);
-  if (line.startsWith('|')) cells.shift();
-  if (cells.length > 0 && line.endsWith('|') && !line.endsWith('\\|')) cells.pop();
+  // A trailing unescaped pipe closes the last cell instead of opening an empty one.
+  if (!afterSeparator || current !== '') cells.push(current);
   return cells.map((cell) => cell.trim());
 }
 
@@ -36,7 +38,8 @@ function isDelimiterRow(cells: string[]): boolean {
   return cells.length > 0 && cells.every((cell) => DELIMITER_CELL.test(cell));
 }
 
-// A table is a pipe row directly followed by a delimiter row with the same cell count, then body rows.
+// A table is a pipe row directly followed by a delimiter row with the same cell count, then body rows
+// up to a blank line or heading. A body line without pipes is a single cell, as in GFM.
 export function parseTable(lines: string[], start: number): { block: Block; next: number } | undefined {
   const headerLine = lines[start]?.trim();
   const delimiter = lines[start + 1]?.trim();
@@ -48,7 +51,7 @@ export function parseTable(lines: string[], start: number): { block: Block; next
   let next = start + 2;
   for (; next < lines.length; next++) {
     const line = lines[next]?.trim();
-    if (line === undefined || line === '' || !line.includes('|')) break;
+    if (line === undefined || line === '' || HEADING.test(line)) break;
     const cells = splitRow(line).slice(0, header.length);
     while (cells.length < header.length) cells.push('');
     rows.push(cells);
