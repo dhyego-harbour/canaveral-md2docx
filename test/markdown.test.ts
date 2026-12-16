@@ -56,3 +56,35 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
     { kind: 'heading', level: 1, text: 'Next | Details' },
   ]);
 });
+
+const RULE = { kind: 'thematicBreak' };
+
+test('[B:horizontal-rules] parses ---, *** and ___ as rules between paragraphs', () => {
+  for (const mark of ['---', '***', '___', '- - -', '---  ']) {
+    assert.deepEqual(parseMarkdown(`One\n\n${mark}\n\nTwo\n`), [
+      { kind: 'paragraph', text: 'One' },
+      RULE,
+      { kind: 'paragraph', text: 'Two' },
+    ]);
+  }
+  assert.deepEqual(parseMarkdown('---\n'), [RULE]);
+});
+
+test('[B:horizontal-rules] keeps --- literal in code fences and inline code', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
+});
+
+test('[B:horizontal-rules] treats --- under a text line as a setext H2', () => {
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+});
+
+test('[B:horizontal-rules] finds rules inside a list item and a blockquote', () => {
+  assert.deepEqual(parseMarkdown('- ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('> ---\n'), [RULE]);
+});
+
+test('[B:horizontal-rules] does not treat front matter delimiters as rules', () => {
+  assert.deepEqual(parseMarkdown('---\ntitle: x\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\n\nBody\n'), [RULE, { kind: 'paragraph', text: 'Body' }]);
+});
