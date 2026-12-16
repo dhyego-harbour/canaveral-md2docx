@@ -15,7 +15,7 @@ const DELIMITER_CELL = /^:?-+:?$/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const SETEXT_H2 = /^-+$/;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const FRONT_MATTER_KEY = /^(?:#|[^\s#:][^:]*:(?:\s|$))/;
+const FRONT_MATTER_KEY = /^[^\s#:-][^:]*:(?:\s|$)/;
 const QUOTE_PREFIX = /^ {0,3}>( ?)/;
 const LIST_PREFIX = /^( {0,3})(?:[-+*]|\d{1,9}[.)])( +|$)/;
 
@@ -89,15 +89,62 @@ function isThematicBreak(line: string): boolean {
   return false;
 }
 
+// Checks the lines between front matter delimiters as one YAML block: every line is a comment, a top-level
+// key, a list item or an indented continuation, there is at least one key, and flow collections are closed.
+function isYamlBlock(body: string[]): boolean {
+  let keys = 0;
+  let depth = 0;
+  for (const line of body) {
+    const text = line.trimEnd();
+    if (text.trim() === '' || text.trim().startsWith('#')) continue;
+    if (depth === 0 && indentOf(text) === 0) {
+      if (FRONT_MATTER_KEY.test(text)) keys++;
+      else if (keys === 0 || !/^-(?:\s|$)/.test(text)) return false;
+    }
+    const value = depth === 0 ? text.slice(text.indexOf(':') + 1).trim() : text;
+    if (depth > 0 || /^[[{]/.test(value)) {
+      let quote = '';
+      for (const ch of value) {
+        if (quote !== '') quote = ch === quote ? '' : quote;
+        else if (ch === '"' || ch === "'") quote = ch;
+        else if (ch === '[' || ch === '{') depth++;
+        else if (ch === ']' || ch === '}') depth = Math.max(0, depth - 1);
+      }
+    }
+  }
+  return keys > 0 && depth === 0;
+}
+
 // YAML front matter is `---` on the first line up to the next unindented `---` or `...`; returns the index
-// after it. A blank or non-YAML second line means the opening `---` is a rule.
+// after it. The block between must read as YAML, otherwise the opening `---` is a rule.
 function frontMatterEnd(all: string[]): number {
-  if (all[0]?.trimEnd() !== '---' || !FRONT_MATTER_KEY.test(all[1] ?? '')) return 0;
-  for (let i = 2; i < all.length; i++) {
+  if (all[0]?.trimEnd() !== '---') return 0;
+  for (let i = 1; i < all.length; i++) {
     const line = all[i]?.trimEnd();
-    if (line === '---' || line === '...') return i + 1;
+    if (line === '---' || line === '...') return isYamlBlock(all.slice(1, i)) ? i + 1 : 0;
   }
   return 0;
+}
+
+// Drops up to `columns` columns of leading whitespace, counting a tab to the next multiple of four. A tab
+// that straddles the edge leaves its remaining columns as spaces; tabs past the edge stay literal.
+function eatColumns(line: string, columns: number): { rest: string; short: boolean } {
+  let col = 0;
+  let i = 0;
+  while (col < columns && i < line.length) {
+    const ch = line[i];
+    if (ch === ' ') {
+      col++;
+    } else if (ch === '\t') {
+      const width = 4 - (col % 4);
+      if (col + width > columns) return { rest: ' '.repeat(col + width - columns) + line.slice(i + 1), short: false };
+      col += width;
+    } else {
+      break;
+    }
+    i++;
+  }
+  return { rest: line.slice(i), short: col < columns };
 }
 
 // Removes the container prefixes a fenced block opened under; undefined once the line leaves them.
@@ -109,8 +156,9 @@ function unwrap(line: string, containers: Container[]): string | undefined {
       if (quote === null) return undefined;
       rest = rest.slice(quote[0].length);
     } else if (rest.trim() !== '') {
-      if (indentOf(rest) < c.width) return undefined;
-      rest = rest.slice(c.width);
+      const eaten = eatColumns(rest, c.width);
+      if (eaten.short) return undefined;
+      rest = eaten.rest;
     }
   }
   return rest;
@@ -120,13 +168,12 @@ function unwrap(line: string, containers: Container[]): string | undefined {
 // as the opener, closes it. Returns the code and the index of the last line consumed.
 function readFence(lines: string[], start: number, containers: Container[], fence: string, indent: number) {
   const close = new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
-  const strip = new RegExp(`^ {0,${indent}}`);
   const code: string[] = [];
   for (let i = start; i < lines.length; i++) {
     const rest = unwrap(lines[i] ?? '', containers);
     if (rest === undefined) return { code, end: i - 1 };
     if (close.test(rest)) return { code, end: i };
-    code.push(rest.replace(strip, ''));
+    code.push(eatColumns(rest, indent).rest);
   }
   return { code, end: lines.length };
 }
@@ -136,7 +183,8 @@ export function parseMarkdown(source: string): Block[] {
   let lines: string[] = [];
   let bodies: string[] = [];
   let bufferQuotes = 0;
-  let bufferList = false;
+  let bufferWidth = 0;
+  let active: Container[] = [];
   let afterList = false;
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
@@ -144,10 +192,8 @@ export function parseMarkdown(source: string): Block[] {
     bodies = [];
   };
   // Source whitespace matters for block structure and code, so lines are only trimmed where text is read.
-  const raw = source
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((l) => l.replace(/^[ \t]+/, (m) => m.replace(/\t/g, '    ')));
+  const src = source.replace(/\r\n?/g, '\n').split('\n');
+  const raw = src.map((l) => l.replace(/^[ \t]+/, (m) => m.replace(/\t/g, '    ')));
   const all = raw.map((l) => l.trim());
   for (let i = frontMatterEnd(raw); i < all.length; i++) {
     const text = raw[i] ?? '';
@@ -156,24 +202,38 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
-    const { containers, rest } = containersOf(text);
+    const found = containersOf(text);
+    const { containers } = found;
+    let rest = found.rest;
+    // A fence on a continuation line sits inside the list item the previous lines opened.
+    let fenceContainers = containers;
+    if (containers.length === 0 && active.length > 0) {
+      const inner = unwrap(text, active);
+      if (inner === undefined) active = [];
+      else if (FENCE_OPEN.test(inner)) {
+        fenceContainers = active;
+        rest = inner;
+      }
+    }
     const quotes = containers.filter((c) => c.quote).length;
     const hasList = containers.some((c) => !c.quote);
+    if (hasList) active = containers;
     const indent = indentOf(rest);
     const opener = FENCE_OPEN.exec(rest);
     const fence = opener?.[1];
     if (fence !== undefined && !(fence[0] === '`' && (opener?.[2] ?? '').includes('`'))) {
       flush();
-      const read = readFence(raw, i + 1, containers, fence, indent);
+      const read = readFence(src, i + 1, fenceContainers, fence, indent);
       blocks.push({ kind: 'code', lines: read.code });
       i = read.end;
-      afterList = hasList;
+      afterList = hasList || fenceContainers !== containers;
       continue;
     }
-    // Dashes only underline a plain paragraph; after a list item they are a rule unless indented into it.
+    // Dashes only underline a plain paragraph; after a list item they are a rule unless indented into the
+    // item's content, which starts `bufferWidth` columns in.
     const setext =
-      lines.length > 0 && SETEXT_H2.test(rest.trim()) && indent < 4 && !hasList && quotes === bufferQuotes &&
-      (!bufferList || indent >= 2);
+      lines.length > 0 && SETEXT_H2.test(rest.trim()) && !hasList && quotes === bufferQuotes &&
+      indent >= bufferWidth && indent - bufferWidth < 4;
     if (setext) {
       blocks.push({ kind: 'heading', level: 2, text: bodies.join(' ') });
       lines = [];
@@ -186,15 +246,13 @@ export function parseMarkdown(source: string): Block[] {
       afterList = false;
       continue;
     }
-    if (containers.length === 0 && indent >= 4 && lines.length === 0 && !afterList) {
+    // Only an indented rule marker is claimed as code; other indented lines keep their earlier handling.
+    if (containers.length === 0 && indent >= 4 && lines.length === 0 && !afterList && THEMATIC_BREAK.test(line)) {
       const code: string[] = [];
-      for (; i < raw.length; i++) {
-        const next = raw[i] ?? '';
-        if (next.trim() !== '' && indentOf(next) < 4) break;
-        code.push(next.slice(4));
+      for (; i < raw.length && indentOf(raw[i] ?? '') >= 4 && THEMATIC_BREAK.test(all[i] ?? ''); i++) {
+        code.push(eatColumns(src[i] ?? '', 4).rest);
       }
       i--;
-      while (code[code.length - 1]?.trim() === '') code.pop();
       blocks.push({ kind: 'code', lines: code });
       continue;
     }
@@ -223,7 +281,7 @@ export function parseMarkdown(source: string): Block[] {
     }
     if (lines.length === 0) {
       bufferQuotes = quotes;
-      bufferList = hasList;
+      bufferWidth = containers.reduce((sum, c) => sum + (c.quote ? 0 : c.width), 0);
     }
     lines.push(line);
     bodies.push(rest.trim());
