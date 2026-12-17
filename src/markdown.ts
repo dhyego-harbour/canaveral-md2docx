@@ -13,8 +13,13 @@ export type Block =
 
 const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
 const SETEXT_H2 = /^-+$/;
-const PREFIXED_RULE = /^(?:(?:>[ \t]?|[-*+][ \t]+)[ \t]*)+(?:-{3,}|\*{3,}|_{3,})$/;
-const FENCE = /^(`{3,}|~{3,})/;
+const CONTAINER = String.raw`(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+)[ \t]*`;
+const PREFIXED_RULE = new RegExp(String.raw`^(?:${CONTAINER})+(?:-{3,}|\*{3,}|_{3,})$`);
+const CONTAINER_START = new RegExp(`^${CONTAINER}`);
+const CONTAINER_PREFIX = new RegExp(`^(?:${CONTAINER})+`);
+const QUOTE_PREFIX = /^(?:>[ \t]?[ \t]*)+/;
+// A backtick fence's info string may not contain a backtick, or the line is an inline code span.
+const FENCE = /^(?:(`{3,})(?!.*`)|(~{3,}))/;
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
@@ -61,7 +66,8 @@ function isRule(line: string): boolean {
 // ordinary rule or setext marker.
 function frontMatterEnd(lines: string[]): number {
   if (lines[0]?.trimEnd() !== '---') return -1;
-  const end = lines.findIndex((l, i) => i > 0 && (l.trim() === '---' || l.trim() === '...'));
+  // Delimiters sit at the document boundary: an indented `---` belongs to a YAML block scalar.
+  const end = lines.findIndex((l, i) => i > 0 && (l.trimEnd() === '---' || l.trimEnd() === '...'));
   if (end < 0) return -1;
   try {
     const data: unknown = parseYaml(lines.slice(1, end).join('\n'));
@@ -87,15 +93,23 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
-    const fence = FENCE.exec(line)?.[1];
+    const fenceMatch = FENCE.exec(line.replace(CONTAINER_PREFIX, ''));
+    const fence = fenceMatch?.[1] ?? fenceMatch?.[2];
     if (fence !== undefined) {
       flush();
+      const quoted = QUOTE_PREFIX.test(line);
+      const closing = new RegExp(`^${fence[0]}{${fence.length},}$`);
       const code: string[] = [];
-      for (i++; i < all.length && !(all[i] ?? '').startsWith(fence); i++) code.push(raw[i] ?? '');
+      for (i++; i < all.length; i++) {
+        if (closing.test((all[i] ?? '').replace(QUOTE_PREFIX, ''))) break;
+        const text = raw[i] ?? '';
+        code.push(quoted ? text.replace(/^[ \t]*(?:>[ \t]?)+/, '') : text);
+      }
       blocks.push({ kind: 'code', lines: code });
       continue;
     }
-    if (lines.length > 0 && SETEXT_H2.test(line)) {
+    // Setext only applies to plain paragraph text, never to list or blockquote lines.
+    if (lines.length > 0 && SETEXT_H2.test(line) && !lines.some((l) => CONTAINER_START.test(l))) {
       blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
       lines = [];
       continue;

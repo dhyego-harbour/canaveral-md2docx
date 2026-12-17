@@ -100,3 +100,36 @@ test('[B:rules] skips leading front matter only when it is a YAML mapping', () =
   // Only at the very start of the file.
   assert.deepEqual(parseMarkdown('Intro.\n\n---\ntitle: x\n---\n').at(1), RULE);
 });
+
+test('[B:rules] finds rules inside ordered list items', () => {
+  assert.deepEqual(parseMarkdown('1. ---\n\n2) ***\n'), [RULE, RULE]);
+});
+
+test('[B:rules] keeps --- literal in fences inside blockquotes and lists', () => {
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('- ```\n  ---\n  ```\n'), [{ kind: 'code', lines: ['  ---'] }]);
+});
+
+test('[B:rules] closes a fence only on a bare closing fence line', () => {
+  assert.deepEqual(parseMarkdown('```\n```text\n---\n```\n'), [
+    { kind: 'code', lines: ['```text', '---'] },
+  ]);
+});
+
+test('[B:rules] treats a line opening with an inline code span as text, not a fence', () => {
+  assert.deepEqual(parseMarkdown('```---``` here\n\nNext.\n'), [
+    { kind: 'paragraph', text: '```---``` here' },
+    { kind: 'paragraph', text: 'Next.' },
+  ]);
+});
+
+test('[B:rules] keeps list and blockquote lines out of setext headings', () => {
+  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: '- item' }, RULE]);
+  assert.deepEqual(parseMarkdown('> quote\n---\n'), [{ kind: 'paragraph', text: '> quote' }, RULE]);
+});
+
+test('[B:rules] keeps an indented --- inside a YAML block scalar as front matter', () => {
+  assert.deepEqual(parseMarkdown('---\ndescription: |\n  ---\n  details\n---\nBody\n'), [
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+});
