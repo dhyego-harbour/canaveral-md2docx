@@ -37,9 +37,6 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
   assert.deepEqual(parseMarkdown('| A | B |\n| --- |\n'), [
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
-  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'heading', level: 2, text: 'Status \\| pending' },
-  ]);
 });
 
 test('[B:tables] ends a table at a blank line, a non-table line or a heading', () => {
@@ -95,6 +92,16 @@ test('[B:rules] does not open a fence on an inline code span', () => {
 test('[B:rules] makes --- under text a setext H2, also inside a quote', () => {
   assert.deepEqual(parseMarkdown('Title\n---\n'), [h2('Title')]);
   assert.deepEqual(parseMarkdown('> Title\n> ---\n'), [h2('> Title')]);
+  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [h2('Status \\| pending')]);
+  assert.deepEqual(parseMarkdown('Intro\n> Title\n> ---\n'), [para('Intro'), h2('> Title')]);
+});
+
+test('[B:rules] keeps a rule outside a list item after its continuation paragraph', () => {
+  assert.deepEqual(parseMarkdown('- item\n\n  More text\n---\n'), [para('- item'), para('More text'), RULE]);
+});
+
+test('[B:rules] makes --- after indented code a rule, not a setext H2', () => {
+  assert.deepEqual(parseMarkdown('    literal\n---\n'), [{ kind: 'code', lines: ['literal'] }, RULE]);
 });
 
 test('[B:rules] treats --- outside the quote of the text above as a rule', () => {
@@ -115,7 +122,7 @@ test('[B:rules] parses a rule inside a list item or a blockquote', () => {
 });
 
 test('[B:rules] does not treat a four-space indented --- as a rule', () => {
-  assert.deepEqual(parseMarkdown('    ---\n'), [para('---')]);
+  assert.deepEqual(parseMarkdown('    ---\n'), [{ kind: 'code', lines: ['---'] }]);
   assert.deepEqual(parseMarkdown('Title\n    ---\n'), [para('Title ---')]);
 });
 

@@ -36,10 +36,17 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
   assert.match(xml, />After the table\.</);
 });
 
-const RULE = /<w:p><w:pPr><w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr><w:spacing [^>]*\/><\/w:pPr><\/w:p>/g;
+const RULE = /<w:p><w:pPr><w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><w:between [^>]*\/><\/w:pBdr><w:spacing [^>]*\/><\/w:pPr><\/w:p>/g;
 
 test('[B:rules] renders a rule as a bordered empty paragraph between two paragraphs', async () => {
   const xml = await documentXml('One\n\n---\n\nTwo\n');
   assert.equal(xml.match(RULE)?.length, 1);
   assert.match(xml, />One<\/w:t><\/w:r><\/w:p><w:p><w:pPr><w:pBdr>.*<\/w:p><w:p>.*>Two</);
+});
+
+test('[B:rules] keeps consecutive rules visible with a between border', async () => {
+  const xml = await documentXml('***\n___\n');
+  assert.equal(xml.match(/<w:pBdr>.*?<\/w:pBdr>/g)?.length, 2);
+  assert.equal(xml.match(/<w:between /g)?.length, 2);
+  assert.equal(xml.match(/<w:bottom /g)?.length, 2);
 });

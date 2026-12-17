@@ -124,6 +124,7 @@ export function parseMarkdown(source: string): Block[] {
   let itemContent = 0; // column where that item's content starts
   let listCol = -1; // content column of the enclosing list item, kept across blank lines
   let listQuotes = 0; // blockquote depth of that list
+  let codeEnd = -1; // index of the latest indented code line
   let paraQuotes = 0; // blockquote depth of the open paragraph
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
@@ -175,6 +176,17 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
+    // A deeper quote opens a new blockquote, which interrupts the paragraph above.
+    if (lines.length > 0 && p.quotes > paraQuotes) flush();
+    if (indented && lines.length === 0) {
+      // Indented code, kept apart so a following dash line is a rule rather than a setext underline.
+      const text = ' '.repeat(Math.max(0, p.col - baseOf(p) - 4)) + p.rest.trimEnd();
+      const last = blocks[blocks.length - 1];
+      if (codeEnd === i - 1 && last?.kind === 'code') last.lines.push(text);
+      else blocks.push({ kind: 'code', lines: [text] });
+      codeEnd = i;
+      continue;
+    }
     const heading = HEADING.exec(line);
     if (heading?.[1] !== undefined && heading[2] !== undefined) {
       flush();
@@ -224,7 +236,14 @@ export function parseMarkdown(source: string): Block[] {
       }
     }
     // Remember where the item starts so a later underline only affects that item.
-    if (lines.length === 0) paraQuotes = p.quotes;
+    if (lines.length === 0) {
+      paraQuotes = p.quotes;
+      // A paragraph continuing an open list item after a blank line still belongs to that item.
+      if (p.item < 0 && listCol >= 0 && p.quotes === listQuotes && p.col >= listCol) {
+        itemStart = 0;
+        itemContent = listCol;
+      }
+    }
     if (p.item >= 0 && p.rest.trim() !== '') {
       itemStart = lines.length;
       itemContent = p.item;
