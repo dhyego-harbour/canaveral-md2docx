@@ -93,7 +93,8 @@ export function parseMarkdown(source: string): Block[] {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
   };
-  const raw = source.replace(/\r\n?/g, '\n').split('\n').map(expandTabs);
+  const original = source.replace(/\r\n?/g, '\n').split('\n');
+  const raw = original.map(expandTabs);
   const all = raw.map((l) => l.trim());
   // Set once a list item or blockquote line joins the open paragraph: its `---` is then a rule, not a setext marker.
   let blocked = false;
@@ -115,7 +116,7 @@ export function parseMarkdown(source: string): Block[] {
         const body = raw[i] ?? '';
         const close = FENCE.exec(body);
         if (close?.[1]?.[0] === marker[0] && close[1].length >= marker.length && body.trim() === close[1]) break;
-        code.push(body);
+        code.push(original[i] ?? body);
       }
       blocks.push({ kind: 'code', lines: code });
       continue;
