@@ -83,6 +83,19 @@ function strip(line: string, containers: Container[]): string | undefined {
   return rest;
 }
 
+// Parses a line that may continue the containers of the previous line, so a list item keeps its context
+// across continuation lines and blank lines.
+function parseIn(line: string, context: Container[]): Line {
+  for (let k = context.length; k > 0; k--) {
+    const kept = context.slice(0, k);
+    const rest = strip(line, kept);
+    if (rest === undefined) continue;
+    const inner = parseLine(rest);
+    return { ...inner, containers: [...kept, ...inner.containers] };
+  }
+  return parseLine(line);
+}
+
 const isRule = (line: Line): boolean => line.indent <= 3 && THEMATIC_BREAK.test(line.content.trim());
 
 function isUnderline(content: string): boolean {
@@ -107,27 +120,26 @@ function closesFence(body: string, fence: Fence): boolean {
 }
 
 // True when a line placed between `before` and `after` sits inside a code span that opens above and closes below.
+// A backslash escapes a backtick only outside a code span, where it is literal.
 function insideCodeSpan(before: string[], after: string[]): boolean {
   const head = before.join('\n');
   const text = `${head}\n-\n${after.join('\n')}`;
-  const runs: { pos: number; length: number }[] = [];
+  const at = head.length + 1;
+  let open: { pos: number; length: number } | undefined;
   for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\' && text[i + 1] === '`') {
+    if (text[i] === '\\' && text[i + 1] === '`' && open === undefined) {
       i++;
     } else if (text[i] === '`') {
       const pos = i;
       while (text[i + 1] === '`') i++;
-      runs.push({ pos, length: i - pos + 1 });
+      const length = i - pos + 1;
+      if (open === undefined) {
+        open = { pos, length };
+      } else if (open.length === length) {
+        if (at > open.pos && at < pos) return true;
+        open = undefined;
+      }
     }
-  }
-  const at = head.length + 1;
-  for (let a = 0; a < runs.length; a++) {
-    const open = runs[a];
-    const b = runs.findIndex((r, k) => k > a && r.length === open?.length);
-    const close = runs[b];
-    if (open === undefined || close === undefined) continue;
-    if (at > open.pos && at < close.pos) return true;
-    a = b;
   }
   return false;
 }
@@ -186,6 +198,8 @@ export function parseMarkdown(source: string): Block[] {
   // The same lines without their container markers, and the containers the paragraph started in.
   let plain: string[] = [];
   let paragraph: Container[] = [];
+  // The containers of the last non-blank line, which a later line may continue.
+  let context: Container[] = [];
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
@@ -199,7 +213,11 @@ export function parseMarkdown(source: string): Block[] {
       flush();
       continue;
     }
-    const current = parseLine(full);
+    const current = parseIn(full, context);
+    context = current.containers;
+    // A new list item ends the paragraph of the item before it.
+    const sibling = current.containers[paragraph.length - 1]?.kind === 'list' && paragraph.at(-1)?.kind === 'list';
+    if (lines.length > 0 && sibling && strip(full, paragraph) === undefined) flush();
     const inner = lines.length > 0 ? strip(full, paragraph) : undefined;
     const underline = inner !== undefined && isUnderline(inner);
     if (lines.length > 0 && (underline || isRule(current))) {
@@ -217,6 +235,13 @@ export function parseMarkdown(source: string): Block[] {
       continue;
     }
     if (current.content.trim() === '') {
+      // A bare list marker cannot interrupt a paragraph, so it stays text; a blank quote line ends it.
+      const marker = current.containers.at(-1)?.kind === 'list' && current.containers.length > paragraph.length;
+      if (lines.length > 0 && marker) {
+        lines.push(line);
+        plain.push(line);
+        continue;
+      }
       flush();
       continue;
     }

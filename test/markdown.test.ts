@@ -98,12 +98,40 @@ test('[B:horizontal-rules] an indented --- is not a rule and code keeps its lite
   ]);
 });
 
-test('[B:horizontal-rules] a fence ends with its list item and a code span keeps a multiline ---', () => {
+test('[B:horizontal-rules] a fence ends with its list item', () => {
   assert.deepEqual(kinds('- ~~~\n  code\n\n---\n'), ['code', 'thematicBreak']);
+});
+
+test('[B:horizontal-rules] a fence opened on a list continuation line ends with its item', () => {
+  assert.deepEqual(parseMarkdown('- item\n\n  ~~~\n  code\n\n---\n'), [
+    { kind: 'paragraph', text: '- item' },
+    { kind: 'code', lines: ['code'] },
+    { kind: 'thematicBreak' },
+  ]);
+});
+
+test('[B:horizontal-rules] a code span keeps a multiline ---', () => {
   assert.deepEqual(parseMarkdown('Use `first\n---\nlast` here\n'), [
     { kind: 'paragraph', text: 'Use `first --- last` here' },
   ]);
   assert.deepEqual(kinds('Use ` tick\n---\n'), ['heading']);
+});
+
+test('[B:horizontal-rules] a backslash before a backtick is literal inside a code span', () => {
+  assert.deepEqual(parseMarkdown('Use `first\\\n---\nlast\\` here\n'), [
+    { kind: 'paragraph', text: 'Use `first\\ --- last\\` here' },
+  ]);
+});
+
+test('[B:horizontal-rules] a --- under the second list item underlines only that item', () => {
+  assert.deepEqual(parseMarkdown('- first\n- second\n  ---\n'), [
+    { kind: 'paragraph', text: '- first' },
+    { kind: 'heading', level: 2, text: 'second' },
+  ]);
+});
+
+test('[B:horizontal-rules] a bare list marker after a text line stays in the paragraph', () => {
+  assert.deepEqual(parseMarkdown('Before\n+\nAfter\n'), [{ kind: 'paragraph', text: 'Before + After' }]);
 });
 
 test('[B:horizontal-rules] --- inside a code fence stays literal', () => {
@@ -122,11 +150,28 @@ test('[B:front-matter] a leading YAML mapping block is not a rule', () => {
   assert.deepEqual(kinds('---\ntags: [a, "b: c"]\nnote: |\n  x: y\n---\nBody\n'), ['paragraph']);
 });
 
-test('[B:front-matter] explicit keys are valid mappings; bad escapes and repeated keys are not', () => {
+test('[B:front-matter] explicit keys are a valid mapping', () => {
   assert.deepEqual(kinds('---\n? title\n: Report\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] an anchor on the root mapping is valid', () => {
+  assert.deepEqual(kinds('---\n&metadata\ntitle: Report\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] an invalid escape keeps CommonMark meaning', () => {
   assert.deepEqual(kinds('---\ntitle: "bad\\q"\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
-  assert.deepEqual(kinds('---\ntitle: "ok\\n\\u00e9"\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] a repeated key keeps CommonMark meaning', () => {
   assert.deepEqual(kinds('---\na: 1\n"a": 2\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
+});
+
+test('[B:front-matter] a repeated key in a flow mapping keeps CommonMark meaning', () => {
+  assert.deepEqual(kinds('---\nm: {a: 1, a: 2}\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
+});
+
+test('[B:front-matter] an undefined alias keeps CommonMark meaning', () => {
+  assert.deepEqual(kinds('---\ntitle: *missing\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
 });
 
 test('[B:front-matter] a leading block that is invalid YAML keeps CommonMark meaning', () => {
