@@ -44,6 +44,14 @@ function renderTable(header: string[], rows: string[][]): Table {
   });
 }
 
+// A bordered empty paragraph: Word has no native rule element that renders the same everywhere.
+function renderRule(): Paragraph {
+  return new Paragraph({
+    border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+    spacing: { before: 60, after: 60 },
+  });
+}
+
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
 function render(block: Block): Paragraph | Table {
   switch (block.kind) {
@@ -51,6 +59,12 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
     case 'paragraph':
       return new Paragraph({ text: block.text });
+    case 'thematicBreak':
+      return renderRule();
+    case 'code':
+      return new Paragraph({
+        children: block.lines.map((text, i) => new TextRun({ text, font: 'Courier New', break: i === 0 ? 0 : 1 })),
+      });
     case 'table':
       return renderTable(block.header, block.rows);
   }

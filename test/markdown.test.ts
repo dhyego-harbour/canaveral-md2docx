@@ -56,3 +56,41 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
     { kind: 'heading', level: 1, text: 'Next | Details' },
   ]);
 });
+
+const RULE = { kind: 'thematicBreak' };
+
+test('[B:horizontal-rules] reads ---, *** and ___ as rules between paragraphs', () => {
+  for (const mark of ['---', '***', '___', '---  ', '- - -']) {
+    assert.deepEqual(parseMarkdown(`One\n\n${mark}\n\nTwo\n`), [
+      { kind: 'paragraph', text: 'One' },
+      RULE,
+      { kind: 'paragraph', text: 'Two' },
+    ]);
+  }
+  assert.deepEqual(parseMarkdown('---\n'), [RULE]);
+});
+
+test('[B:horizontal-rules] keeps --- under a text line as a setext H2', () => {
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+});
+
+test('[B:horizontal-rules] keeps --- in a code fence or inline code literal', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
+});
+
+test('[B:horizontal-rules] reads a rule inside a list item or blockquote', () => {
+  assert.deepEqual(parseMarkdown('- ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('> ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('1. ---\n'), [RULE]);
+});
+
+test('[B:horizontal-rules] skips valid YAML front matter but not other leading --- blocks', () => {
+  assert.deepEqual(parseMarkdown('---\n"a:b": 1\ntitle: Hi\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\nnot: [valid\n---\n\nBody\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'not: [valid' },
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+  assert.deepEqual(parseMarkdown('---\n\nText\n\n---\n'), [RULE, { kind: 'paragraph', text: 'Text' }, RULE]);
+});

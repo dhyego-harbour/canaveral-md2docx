@@ -35,3 +35,9 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
   assert.match(xml, />New York</);
   assert.match(xml, />After the table\.</);
 });
+
+test('[B:horizontal-rules] renders --- as a bordered empty paragraph between two paragraphs', async () => {
+  const xml = await documentXml('One\n\n---\n\nTwo\n');
+  assert.match(xml, /One<\/w:t>.*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*Two<\/w:t>/s);
+  assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
+});
