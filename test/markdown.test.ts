@@ -119,8 +119,8 @@ test('[B:horizontal-rules] reads fences and setext headings inside a blockquote 
 });
 
 test('[B:horizontal-rules] reads --- after a list item or quote as a rule, not a heading', () => {
-  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: 'item' }, RULE]);
-  assert.deepEqual(parseMarkdown('> quote\n\n---\n'), [{ kind: 'paragraph', text: 'quote' }, RULE]);
+  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: '- item' }, RULE]);
+  assert.deepEqual(parseMarkdown('> quote\n\n---\n'), [{ kind: 'paragraph', text: '> quote' }, RULE]);
 });
 
 test('[B:horizontal-rules] keeps setext H2 when the text has an escaped pipe or a pipe in code', () => {
@@ -136,7 +136,25 @@ test('[B:horizontal-rules] treats an indented --- as text, not a rule', () => {
     { kind: 'paragraph', text: '---' },
   ]);
   assert.deepEqual(parseMarkdown('- item\n\n      ---\n'), [
-    { kind: 'paragraph', text: 'item' },
+    { kind: 'paragraph', text: '- item' },
     { kind: 'paragraph', text: '---' },
   ]);
+});
+
+test('[B:horizontal-rules] keeps ordinary text that looks like a marker, and container markers on paragraphs', () => {
+  assert.deepEqual(parseMarkdown('-5\n**bold**\n1.5\n'), [{ kind: 'paragraph', text: '-5 **bold** 1.5' }]);
+  assert.deepEqual(parseMarkdown('- first\n- second\n'), [{ kind: 'paragraph', text: '- first - second' }]);
+  assert.deepEqual(parseMarkdown('> a\n> b\n'), [{ kind: 'paragraph', text: '> a > b' }]);
+});
+
+test('[B:horizontal-rules] handles a tab after a quote marker before a fence', () => {
+  assert.deepEqual(parseMarkdown('>\t```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+});
+
+test('[B:horizontal-rules] reads --- after indented code as a rule', () => {
+  assert.deepEqual(parseMarkdown('    code\n---\n'), [{ kind: 'paragraph', text: 'code' }, RULE]);
+});
+
+test('[B:horizontal-rules] counts tab stops inside a list item', () => {
+  assert.deepEqual(parseMarkdown('-\titem\n\n\t  ---\n'), [{ kind: 'paragraph', text: '-\titem' }, RULE]);
 });

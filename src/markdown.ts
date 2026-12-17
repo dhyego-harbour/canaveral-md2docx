@@ -17,14 +17,21 @@ const BREAK = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const SETEXT_H2 = /^ {0,3}-+[ \t]*$/;
 const FENCE_OPEN = /^( {0,3})(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
-const QUOTE = /^ {0,3}>[ ]?/;
-const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])( *)/;
+const QUOTE = /^ {0,3}>/;
+const ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/;
 const DELIMITER_CELL = /^:?-+:?$/;
 
 // A blockquote or list item the current line sits in; `width` is the indent a list item's content needs.
 interface Container {
   kind: 'quote' | 'list';
   width: number;
+}
+
+// A paragraph line keeps its container markers (`orig`) as the converter always has; `text` is what is left
+// of it inside the containers, which only a setext heading uses.
+interface Entry {
+  orig: string;
+  text: string;
 }
 
 // Splits a pipe row into trimmed cells. Outer pipes are optional and an escaped pipe is a literal one.
@@ -62,43 +69,78 @@ function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
-// Consumes the prefix of every open container that this line continues.
-function carry(line: string, stack: Container[]): { n: number; rest: string } {
-  let rest = line;
+// Expands the tabs in the leading whitespace of `s`, which starts at column `col`, to tab stops of four.
+function norm(s: string, col: number): string {
+  let out = '';
+  let c = col;
+  let k = 0;
+  for (; k < s.length; k++) {
+    if (s[k] === ' ') {
+      out += ' ';
+      c++;
+    } else if (s[k] === '\t') {
+      const w = 4 - (c % 4);
+      out += ' '.repeat(w);
+      c += w;
+    } else break;
+  }
+  return out + s.slice(k);
+}
+
+// Consumes a quote marker and the one optional space after it; `col` is the column the marker started at.
+function eatQuote(rest: string, col: number): { rest: string; col: number } {
+  const m = QUOTE.exec(rest);
+  if (!m) return { rest, col };
+  let next = col + m[0].length;
+  let after = norm(rest.slice(m[0].length), next);
+  if (after.startsWith(' ')) {
+    after = after.slice(1);
+    next++;
+  }
+  return { rest: after, col: next };
+}
+
+// Consumes the prefix of every open container that this line continues; `col` is the column `rest` starts at.
+function carry(line: string, stack: Container[]): { n: number; rest: string; col: number } {
+  let rest = norm(line, 0);
+  let col = 0;
   let n = 0;
   for (const c of stack) {
     if (c.kind === 'quote') {
-      const m = QUOTE.exec(rest);
-      if (!m) break;
-      rest = rest.slice(m[0].length);
+      if (!QUOTE.test(rest)) break;
+      ({ rest, col } = eatQuote(rest, col));
     } else if (rest.trim() === '') {
       rest = '';
     } else {
       if (indentOf(rest) < c.width) break;
       rest = rest.slice(c.width);
+      col += c.width;
     }
     n++;
   }
-  return { n, rest };
+  return { n, rest, col };
 }
 
 // Opens the containers that start this line; an indented marker is code and opens nothing.
-function open(rest: string, stack: Container[]): string {
+function open(line: string, stack: Container[], start: number): string {
+  let rest = line;
+  let col = start;
   while (indentOf(rest) < 4 && !BREAK.test(rest)) {
-    const quote = QUOTE.exec(rest);
-    if (quote) {
+    if (QUOTE.test(rest)) {
       stack.push({ kind: 'quote', width: 0 });
-      rest = rest.slice(quote[0].length);
+      ({ rest, col } = eatQuote(rest, col));
       continue;
     }
     const item = ITEM.exec(rest);
     if (!item) break;
-    const marker = (item[1]?.length ?? 0) + (item[2]?.length ?? 0);
-    const gap = item[3]?.length ?? 0;
-    const blank = rest.length === marker + gap;
+    const marker = item[0].length;
+    const after = norm(rest.slice(marker), col + marker);
+    const gap = indentOf(after);
+    const blank = after.trim() === '';
     const width = marker + (blank || gap > 4 ? 1 : gap);
     stack.push({ kind: 'list', width });
-    rest = rest.slice(width);
+    rest = (rest.slice(0, marker) + after).slice(width);
+    col += width;
   }
   return rest;
 }
@@ -133,7 +175,7 @@ function frontMatterEnd(raw: string[]): number {
 
 // Reads the fenced code that follows line `start`; returns its lines and the index of the last line it used.
 function readFence(
-  exp: string[],
+  raw: string[],
   start: number,
   stack: Container[],
   indent: number,
@@ -141,8 +183,8 @@ function readFence(
 ): { code: string[]; last: number } {
   const code: string[] = [];
   let i = start + 1;
-  for (; i < exp.length; i++) {
-    const { n, rest } = carry(exp[i] ?? '', stack);
+  for (; i < raw.length; i++) {
+    const { n, rest } = carry(raw[i] ?? '', stack);
     // The container ended, so the fence did too; this line is read again outside it.
     if (n < stack.length) return { code, last: i - 1 };
     const close = FENCE_CLOSE.exec(rest)?.[1];
@@ -154,47 +196,53 @@ function readFence(
 
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
-  let lines: string[] = [];
+  let entries: Entry[] = [];
+  let code: string[] = [];
   let stack: Container[] = [];
   const flush = (): void => {
-    if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
-    lines = [];
+    const text = entries.length > 0 ? entries.map((e) => e.orig) : code;
+    if (text.length > 0) blocks.push({ kind: 'paragraph', text: text.join(' ') });
+    entries = [];
+    code = [];
   };
   const raw = source.replace(/\r\n?/g, '\n').split('\n');
-  const exp = raw.map((l) => l.replace(/^[ \t]+/, (ws) => ws.replace(/\t/g, '    ')));
-  for (let i = frontMatterEnd(raw); i < exp.length; i++) {
-    const carried = carry(exp[i] ?? '', stack);
-    let rest = carried.rest;
+  for (let i = frontMatterEnd(raw); i < raw.length; i++) {
+    const orig = (raw[i] ?? '').trim();
+    const carried = carry(raw[i] ?? '', stack);
     if (carried.n < stack.length) {
-      if (lines.length > 0 && isLazy(rest)) {
-        lines.push(rest.trim());
+      if (entries.length > 0 && isLazy(carried.rest)) {
+        entries.push({ orig, text: carried.rest.trim() });
         continue;
       }
-      flush();
       stack = stack.slice(0, carried.n);
-    } else if (lines.length > 0 && SETEXT_H2.test(rest)) {
-      blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
-      lines = [];
+    } else if (entries.at(-1)?.text && SETEXT_H2.test(carried.rest)) {
+      const text = entries.map((e) => e.text).filter((t) => t !== '').join(' ');
+      blocks.push({ kind: 'heading', level: 2, text });
+      entries = [];
       continue;
     }
-    const depth = stack.length;
-    rest = open(rest, stack);
-    if (stack.length > depth) flush();
+    const rest = open(carried.rest, stack, carried.col);
     const line = rest.trim();
+    // Indented code stays apart from paragraph text, so a marker after it is a rule and not a setext underline.
+    const indented = line !== '' && indentOf(rest) >= 4;
+    if (!indented && code.length > 0) flush();
     if (line === '') {
-      flush();
+      // A line of only container markers stays text, as it always has; a truly blank line ends the paragraph.
+      if (orig === '') flush();
+      else entries.push({ orig, text: '' });
       continue;
     }
-    if (indentOf(rest) >= 4) {
-      lines.push(line);
+    if (indented) {
+      if (entries.length > 0) entries.push({ orig, text: line });
+      else code.push(orig);
       continue;
     }
     const fence = FENCE_OPEN.exec(rest);
     if (isFenceOpener(fence)) {
       flush();
-      const { code, last } = readFence(exp, i, stack, fence[1]?.length ?? 0, fence[2] ?? '```');
-      blocks.push({ kind: 'code', lines: code });
-      i = last;
+      const read = readFence(raw, i, stack, fence[1]?.length ?? 0, fence[2] ?? '```');
+      blocks.push({ kind: 'code', lines: read.code });
+      i = read.last;
       continue;
     }
     if (BREAK.test(rest)) {
@@ -202,7 +250,7 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'thematicBreak' });
       continue;
     }
-    const heading = HEADING.exec(line);
+    const heading = stack.length === 0 ? HEADING.exec(line) : null;
     if (heading?.[1] !== undefined && heading[2] !== undefined) {
       flush();
       blocks.push({ kind: 'heading', level: heading[1].length as HeadingLevel, text: heading[2] });
@@ -224,7 +272,7 @@ export function parseMarkdown(source: string): Block[] {
         continue;
       }
     }
-    lines.push(line);
+    entries.push({ orig, text: line });
   }
   flush();
   return blocks;
