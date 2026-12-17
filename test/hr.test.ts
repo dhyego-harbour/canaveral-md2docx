@@ -30,6 +30,7 @@ test('[B:hr] --- under a text line is a setext H2', () => {
 test('[B:hr] list-like lines block setext only when they can interrupt a paragraph', () => {
   assert.deepEqual(parseMarkdown('Intro\n1. item\n---\n'), [para('Intro 1. item'), RULE]);
   assert.deepEqual(parseMarkdown('Intro\n    1. continuation\n---\n'), [h2('Intro 1. continuation')]);
+  assert.deepEqual(parseMarkdown('Intro\n\t1. continuation\n---\n'), [h2('Intro 1. continuation')]);
   assert.deepEqual(parseMarkdown('Intro\n2. item\n---\n'), [h2('Intro 2. item')]);
 });
 
@@ -50,11 +51,6 @@ test('[B:hr] renders a rule as a bordered empty paragraph between two paragraphs
   assert.ok(xml);
   assert.match(xml, /One<\/w:t>.*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*Two<\/w:t>/s);
   assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
-});
-
-test('[B:hr] an indented list-like line does not interrupt a paragraph before a setext marker', () => {
-  assert.deepEqual(parseMarkdown('Intro\n    1. continuation\n---\n'), [h2('Intro 1. continuation')]);
-  assert.deepEqual(parseMarkdown('Intro\n\t1. continuation\n---\n'), [h2('Intro 1. continuation')]);
 });
 
 test('[B:hr] fenced code keeps its original leading tabs', () => {
