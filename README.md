@@ -37,7 +37,7 @@ First paragraph.
 Second paragraph.
 ```
 
-A line with only `---`, `***` or `___` becomes a horizontal rule: an empty paragraph with a bottom border. The style is fixed and not configurable. Rules also work inside list items and blockquotes. A `---` directly under a text line is a setext H2 (CommonMark), and `---` inside a code fence stays literal text. A leading `---` block counts as front matter only if the whole block parses as a YAML mapping. See `samples/horizontal-rule.md`.
+A line with only `---`, `***` or `___` becomes a horizontal rule: an empty paragraph with a bottom border. The style is fixed and not configurable. Rules also work inside list items and blockquotes. A `---` directly under a text line is a setext H2 (CommonMark), and `---` inside a code fence stays literal text. A leading `---` block counts as front matter (and is dropped) only if the whole block is a valid YAML mapping, with every alias resolving to an earlier anchor; otherwise the delimiters are rules or a setext H2 and the content is kept. See `samples/horizontal-rule.md`.
 
 Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 

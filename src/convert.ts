@@ -51,6 +51,8 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
     case 'paragraph':
       return new Paragraph({ text: block.text });
+    case 'rule':
+      return new Paragraph({ border: { bottom: LINE }, spacing: { before: 120, after: 120 } });
     case 'table':
       return renderTable(block.header, block.rows);
   }

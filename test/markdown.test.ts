@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
