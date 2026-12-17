@@ -118,3 +118,16 @@ test('[B:rules] does not treat a four-space indented --- as a rule', () => {
   assert.deepEqual(parseMarkdown('    ---\n'), [para('---')]);
   assert.deepEqual(parseMarkdown('Title\n    ---\n'), [para('Title ---')]);
 });
+
+test('[B:rules] keeps a rule at the ordered item content column after a blank line', () => {
+  assert.deepEqual(parseMarkdown('10. item\n\n    ---\n'), [para('10. item'), { kind: 'rule' }]);
+});
+
+test('[B:rules] does not close a top-level fence on a quoted fence line', () => {
+  const lines = ['> ```', '---'];
+  assert.deepEqual(parseMarkdown('```\n> ```\n---\n```\n'), [{ kind: 'code', lines }]);
+});
+
+test('[B:rules] makes --- under a quoted list item a rule, not a setext H2', () => {
+  assert.deepEqual(parseMarkdown('> - item\n> ---\n'), [para('> - item'), { kind: 'rule' }]);
+});

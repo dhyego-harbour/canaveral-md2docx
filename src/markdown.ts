@@ -16,7 +16,6 @@ const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const FENCE = /^(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^(?:`{3,}|~{3,})$/;
 const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/;
-const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
 const DELIMITER_CELL = /^:?-+:?$/;
 
@@ -60,7 +59,7 @@ interface Peeled {
 }
 
 // Peels blockquote markers (and, with `lists`, list markers) until a thematic break or other content shows.
-function peel(line: string, lists: boolean): Peeled {
+function peel(line: string, lists: boolean, maxQuotes = Infinity): Peeled {
   let pos = 0;
   let col = 0;
   let base = 0;
@@ -74,7 +73,7 @@ function peel(line: string, lists: boolean): Peeled {
     const rest = line.slice(pos);
     const done = { quotes, col, base, item, rest };
     if (col - base >= 4 || (lists && THEMATIC_BREAK.test(rest.trimEnd()))) return done;
-    if (rest.startsWith('>')) {
+    if (rest.startsWith('>') && quotes < maxQuotes) {
       quotes++;
       pos++;
       col++;
@@ -123,6 +122,8 @@ export function parseMarkdown(source: string): Block[] {
   let lines: string[] = [];
   let itemStart = -1; // index in `lines` of the latest list item, -1 when none
   let itemContent = 0; // column where that item's content starts
+  let listCol = -1; // content column of the enclosing list item, kept across blank lines
+  let listQuotes = 0; // blockquote depth of that list
   let paraQuotes = 0; // blockquote depth of the open paragraph
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
@@ -131,12 +132,23 @@ export function parseMarkdown(source: string): Block[] {
   };
   // A line continuing the open list item is measured from the item's content column.
   const baseOf = (p: Peeled): number =>
-    itemStart >= 0 && p.item < 0 && p.quotes === paraQuotes && p.col >= itemContent ? itemContent : p.base;
+    listCol >= 0 && p.item < 0 && p.quotes === listQuotes && p.col >= listCol ? listCol : p.base;
   const raw = source.replace(/\r\n?/g, '\n').split('\n');
   const all = raw.map((l) => l.trim());
   for (let i = frontMatterEnd(raw) + 1; i < all.length; i++) {
     const line = all[i] ?? '';
     const p = peel(raw[i] ?? '', true);
+    if (line !== '' && !isBlankInContainer(line)) {
+      if (p.item >= 0) {
+        listCol = p.item;
+        listQuotes = p.quotes;
+      } else if (listCol >= 0 && (p.quotes !== listQuotes || p.col < listCol)) {
+        // Text can lazily continue the item's paragraph; anything else ends the list.
+        const text = p.rest.trimEnd();
+        const lazy = lines.length > 0 && !THEMATIC_BREAK.test(text) && !FENCE.test(text) && !HEADING.test(line);
+        if (!lazy) listCol = -1;
+      }
+    }
     const indented = p.col - baseOf(p) >= 4; // CommonMark indented code: no fence or rule here
     const open = indented ? null : FENCE.exec(p.rest.trimEnd());
     const fence = open?.[1];
@@ -145,7 +157,7 @@ export function parseMarkdown(source: string): Block[] {
       const code: string[] = [];
       const content = Math.max(p.item, baseOf(p));
       for (i++; i < all.length; i++) {
-        const c = peel(raw[i] ?? '', false);
+        const c = peel(raw[i] ?? '', false, p.quotes); // only the fence's own quote markers belong to it
         const lead = c.col - c.base;
         const need = Math.max(0, content - c.base);
         const text = c.rest.trim();
@@ -213,7 +225,7 @@ export function parseMarkdown(source: string): Block[] {
     }
     // Remember where the item starts so a later underline only affects that item.
     if (lines.length === 0) paraQuotes = p.quotes;
-    if (LIST_ITEM.test(line)) {
+    if (p.item >= 0 && p.rest.trim() !== '') {
       itemStart = lines.length;
       itemContent = p.item;
     }
