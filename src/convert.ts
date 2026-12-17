@@ -45,7 +45,7 @@ function renderTable(header: string[], rows: string[][]): Table {
 }
 
 // One function per block kind. A new kind adds a case here and one in `parseMarkdown`.
-function render(block: Block): Paragraph | Table {
+function render(block: Block): Paragraph | Paragraph[] | Table {
   switch (block.kind) {
     case 'heading':
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
@@ -53,10 +53,17 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text });
     case 'table':
       return renderTable(block.header, block.rows);
+    case 'code':
+      return block.lines.map((text) => new Paragraph({ children: [new TextRun({ text, font: 'Courier New' })] }));
+    case 'thematicBreak':
+      return new Paragraph({
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, space: 1, color: 'auto' } },
+        spacing: { before: 120, after: 120 },
+      });
   }
 }
 
 export async function convert(markdown: string): Promise<Buffer> {
-  const document = new Document({ sections: [{ children: parseMarkdown(markdown).map(render) }] });
+  const document = new Document({ sections: [{ children: parseMarkdown(markdown).flatMap(render) }] });
   return Packer.toBuffer(document);
 }
