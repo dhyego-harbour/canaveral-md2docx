@@ -37,9 +37,6 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
   assert.deepEqual(parseMarkdown('| A | B |\n| --- |\n'), [
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
-  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'heading', level: 2, text: 'Status \\| pending' },
-  ]);
 });
 
 test('[B:tables] ends a table at a blank line, a non-table line or a heading', () => {
@@ -78,7 +75,35 @@ test('[B:rules] keeps --- literal in code fences and inline code', () => {
 
 test('[B:rules] reads --- under a text line as a setext H2', () => {
   assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  // An escaped pipe does not make a table row, so the line stays a setext heading.
+  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
+  ]);
   assert.deepEqual(parseMarkdown('Title\n***\n'), [{ kind: 'paragraph', text: 'Title' }, RULE]);
+});
+
+test('[B:rules] does not close a fence with mixed characters or open one with backticks in the info', () => {
+  assert.deepEqual(parseMarkdown('```\n```~\n---\n```\n'), [{ kind: 'code', lines: ['```~', '---'] }]);
+  assert.deepEqual(parseMarkdown('```example```\n\n---\n'), [
+    { kind: 'paragraph', text: '```example```' },
+    RULE,
+  ]);
+});
+
+test('[B:rules] reads --- after a list item or blockquote line as a rule, not a setext H2', () => {
+  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: '- item' }, RULE]);
+  assert.deepEqual(parseMarkdown('> text\n---\n'), [{ kind: 'paragraph', text: '> text' }, RULE]);
+});
+
+test('[B:rules] validates front matter with its YAML indentation intact', () => {
+  assert.deepEqual(parseMarkdown('---\na: 1\n  b: 2\n---\nBody\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'a: 1 b: 2' },
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+  assert.deepEqual(parseMarkdown('---\nx:\n  a: 1\ny:\n  a: 2\n---\nBody\n'), [
+    { kind: 'paragraph', text: 'Body' },
+  ]);
 });
 
 test('[B:rules] reads a rule inside a list item and a blockquote', () => {

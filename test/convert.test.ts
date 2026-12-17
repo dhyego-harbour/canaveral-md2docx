@@ -39,6 +39,13 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
 test('[B:rules] converts a rule to a bordered empty paragraph and leaves fenced --- as text', async () => {
   const xml = await documentXml('Before\n\n---\n\nAfter\n\n```\n---\n```\n');
   assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
-  assert.match(xml, /Before.*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*After/s);
+  const paragraphs = xml.match(/<w:p[ >].*?<\/w:p>/gs) ?? [];
+  assert.equal(paragraphs.length, 4);
+  assert.match(paragraphs[0] ?? '', />Before</);
+  assert.doesNotMatch(paragraphs[0] ?? '', /<w:pBdr>/);
+  assert.match(paragraphs[1] ?? '', /<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>/);
+  assert.doesNotMatch(paragraphs[1] ?? '', /<w:t[ >]/);
+  assert.match(paragraphs[2] ?? '', />After</);
+  assert.doesNotMatch(paragraphs[2] ?? '', /<w:pBdr>/);
   assert.match(xml, />---</);
 });
