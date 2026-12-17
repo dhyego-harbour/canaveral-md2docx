@@ -14,9 +14,13 @@ const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
 // Three or more of one marker, spaces allowed between them. A list or blockquote prefix is stripped first.
 const RULE = /^([-*_])(?:[ \t]*\1){2,}$/;
-const CONTAINER_PREFIX = /^(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]+)+/;
+// One blockquote marker (its space is optional) or one list marker, which needs a space after it.
+const CONTAINER = /^(?:(>)[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+)/;
 const SETEXT_H2 = /^-+$/;
-const FENCE = /^(```|~~~)/;
+const FENCE = /^(`{3,}|~{3,})(.*)$/;
+const FENCE_CLOSE = /^(`{3,}|~{3,})[ \t]*$/;
+
+type Fence = { marker: string; quotes: number };
 const DELIMITER_CELL = /^:?-+:?$/;
 
 // Splits a pipe row into trimmed cells. Outer pipes are optional and an escaped pipe is a literal one.
@@ -50,8 +54,51 @@ function fit(cells: string[], columns: number): string[] {
   return Array.from({ length: columns }, (_, i) => cells[i] ?? '');
 }
 
-function isRule(line: string): boolean {
-  return RULE.test(line) || RULE.test(line.replace(CONTAINER_PREFIX, ''));
+// Strips the blockquote and list markers a line starts with, and counts the blockquote levels.
+function splitContainers(line: string): { quotes: number; inner: string } {
+  let inner = line;
+  let quotes = 0;
+  for (let m = CONTAINER.exec(inner); m !== null; m = CONTAINER.exec(inner)) {
+    if (m[1] !== undefined) quotes++;
+    inner = inner.slice(m[0].length);
+  }
+  return { quotes, inner };
+}
+
+function openFence(inner: string, quotes: number): Fence | null {
+  const m = FENCE.exec(inner);
+  if (m?.[1] === undefined) return null;
+  // A backtick fence's info string cannot hold a backtick, otherwise the line is an inline code span.
+  if (m[1].startsWith('`') && (m[2] ?? '').includes('`')) return null;
+  return { marker: m[1], quotes };
+}
+
+// A closing fence uses the opening character, is at least as long and has nothing after it.
+function closesFence(inner: string, fence: Fence): boolean {
+  const marker = FENCE_CLOSE.exec(inner)?.[1];
+  return marker !== undefined && marker[0] === fence.marker[0] && marker.length >= fence.marker.length;
+}
+
+// The length of the backtick run that opens a code span the text never closes, or 0.
+function openCodeSpan(text: string): number {
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '\\') {
+      i += 2;
+    } else if (text[i] === '`') {
+      const run = /^`+/.exec(text.slice(i))?.[0].length ?? 1;
+      const close = new RegExp(`(?<!\`)\`{${run}}(?!\`)`).exec(text.slice(i + run));
+      if (close === null) return run;
+      i += run + close.index + run;
+    } else {
+      i++;
+    }
+  }
+  return 0;
+}
+
+function isRule(line: string, inner: string): boolean {
+  return RULE.test(line) || RULE.test(inner);
 }
 
 // Front matter is a `---` first line, a closing `---` or `...`, and a YAML mapping between them.
@@ -72,19 +119,36 @@ export function parseMarkdown(source: string): Block[] {
   };
   const raw = source.replace(/\r\n?/g, '\n').split('\n');
   const all = raw.map((l) => l.trim());
-  let fence: string | null = null;
+  let fence: Fence | null = null;
   // YAML is indentation-sensitive, so front matter is checked on lines that are only right-trimmed.
   for (let i = frontMatterEnd(raw.map((l) => l.trimEnd())); i < all.length; i++) {
     const line = all[i] ?? '';
     if (line === '') {
-      flush();
+      if (fence === null) flush();
       continue;
     }
-    const opener = FENCE.exec(line)?.[1];
-    if (fence !== null || opener !== undefined) {
-      // Inside a code fence nothing is a rule, heading or table.
-      if (fence === null) fence = opener ?? null;
-      else if (line.startsWith(fence)) fence = null;
+    const { quotes, inner } = splitContainers(line);
+    if (fence !== null) {
+      // Inside a code fence nothing is a rule, heading or table; leaving the blockquote ends it.
+      if (quotes >= fence.quotes) {
+        lines.push(line);
+        if (closesFence(inner, fence)) {
+          fence = null;
+          flush();
+        }
+        continue;
+      }
+      fence = null;
+      flush();
+    }
+    // Inside an unclosed inline code span a marker is literal text.
+    if (lines.length > 0 && openCodeSpan(lines.join(' ')) > 0) {
+      lines.push(line);
+      continue;
+    }
+    fence = openFence(inner, quotes);
+    if (fence !== null) {
+      flush();
       lines.push(line);
       continue;
     }
@@ -95,7 +159,7 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'heading', level: 2, text });
       continue;
     }
-    if (isRule(line)) {
+    if (isRule(line, inner)) {
       flush();
       blocks.push({ kind: 'rule' });
       continue;

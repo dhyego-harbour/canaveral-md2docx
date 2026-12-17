@@ -1,136 +1,231 @@
-// Decides whether the text between a leading pair of `---` lines is a YAML mapping. No YAML parser is
-// installed, so this checks the block-mapping subset front matter uses and rejects anything it cannot
-// vouch for: a false "no" only turns the delimiters into rules, a false "yes" would discard content.
-const PLAIN_KEY = /^[^\s\-?:,[\]{}#&*!|>'"%@`][^#]*?(?=\s*:(?:\s|$))/;
-const BLOCK_SCALAR = /^[|>][+-]?\d?$/;
-const ANCHOR = /(?:^|[\s[{,])&([^\s,[\]{}]+)/g;
-const ALIAS = /(?:^|[\s[{,])\*([^\s,[\]{}]+)/g;
+// Decides whether the text between a leading pair of `---` lines is a YAML mapping. No YAML library is
+// installed, so this reads the structure the way a YAML 1.2 parser does (block and flow collections, quoted
+// and plain scalars, block scalars, tags, anchors and aliases resolved in document order) and rejects
+// anything invalid: a false "no" only turns the delimiters into rules, a false "yes" would discard content.
+import { ALIAS, checkPlainStart, fail, flowEnd, keyText, props, quotedEnd } from './yamlflow.ts';
 
-// Returns the index just past the closing quote that matches the opening one at `start`, or -1.
-function quotedEnd(text: string, start: number): number {
-  const quote = text[start];
-  for (let i = start + 1; i < text.length; i++) {
-    if (quote === '"' && text[i] === '\\') {
-      i++;
-    } else if (text[i] === quote) {
-      if (quote === "'" && text[i + 1] === "'") i++;
-      else return i + 1;
-    }
-  }
-  return -1;
+type Kind = 'map' | 'seq' | 'scalar' | 'empty';
+type Key = { key: string; after: string; anchors: Set<string> };
+
+const BLOCK_HEADER = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*|\s*)$/;
+const TRAILING = /^(?:\s+#.*|\s*)$/;
+const COLON = /^[ \t]*:(?:[ \t]|$)/;
+const PLAIN_COLON = /:(?:\s|$)/;
+
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
 }
 
-// Blanks quoted strings and a trailing comment so only structure is left. `open` is the quote still
-// unclosed at the end of the line, for a string that continues on the next line.
-function structure(text: string, open: string | null): { text: string; open: string | null } {
-  let out = '';
-  let i = 0;
-  if (open !== null) {
-    const end = quotedEnd(open + text, 0);
-    if (end === -1) return { text: '', open };
-    i = end - 1;
+function isDash(text: string): boolean {
+  return /^-(?:[ \t]|$)/.test(text);
+}
+
+function stripComment(text: string): string {
+  const at = text.search(/\s#/);
+  return (at === -1 ? text : text.slice(0, at)).trimEnd();
+}
+
+class Reader {
+  lines: string[];
+  ln = 0;
+  anchors = new Set<string>();
+
+  constructor(text: string) {
+    this.lines = text.split('\n').map((l) => l.trimEnd());
   }
-  while (i < text.length) {
-    const ch = text[i] ?? '';
-    if ((ch === '"' || ch === "'") && /^$|[\s[{,:]$/.test(out)) {
-      const end = quotedEnd(text, i);
-      if (end === -1) return { text: out, open: ch };
-      out += '""';
-      i = end;
-    } else if (ch === '#' && (out === '' || /\s$/.test(out))) {
-      break;
+
+  // The next line that is not blank or a comment, or undefined at the end.
+  peek(): string | undefined {
+    while (this.ln < this.lines.length) {
+      const line = this.lines[this.ln] ?? '';
+      const trimmed = line.trim();
+      if (trimmed !== '' && !trimmed.startsWith('#')) {
+        if (/^ *\t/.test(line)) return fail();
+        return line;
+      }
+      this.ln++;
+    }
+    return undefined;
+  }
+
+  document(): Kind {
+    const kind = this.node(-1, false);
+    if (this.peek() !== undefined) return fail();
+    return kind;
+  }
+
+  // The block node indented deeper than `parent`; a sequence may also sit at the indent of a mapping key.
+  node(parent: number, sameIndentSeq: boolean): Kind {
+    const line = this.peek();
+    if (line === undefined) return 'empty';
+    const indent = indentOf(line);
+    const text = line.slice(indent);
+    if (indent < parent || (indent === parent && !(sameIndentSeq && isDash(text)))) return 'empty';
+    if (isDash(text)) return this.seq(indent);
+    if (this.scanKey(text) !== null) return this.map(indent);
+    return this.value(text, parent, false);
+  }
+
+  // Splits an implicit mapping key off the front of `text`, or returns null when the line has none.
+  scanKey(text: string): Key | null {
+    const anchors = new Set(this.anchors);
+    try {
+      const p = props(text, 0);
+      const body = text.slice(p.end);
+      const ch = body[0];
+      let key: string;
+      let rest: string;
+      if (ch === undefined) return null;
+      if (ch === '"' || ch === "'") {
+        const end = quotedEnd(body, 0);
+        key = keyText(body.slice(0, end));
+        rest = body.slice(end);
+      } else if (ch === '[' || ch === '{') {
+        const end = flowEnd(body, 0, anchors);
+        key = body.slice(0, end);
+        rest = body.slice(end);
+      } else if (ch === '*') {
+        const m = ALIAS.exec(body);
+        if (m === null || !anchors.has(m[0].slice(1))) return null;
+        key = m[0];
+        rest = body.slice(key.length);
+      } else {
+        const limit = body.search(/\s#/);
+        const colon = body.slice(0, limit === -1 ? body.length : limit).search(PLAIN_COLON);
+        if (colon <= 0) return null;
+        key = body.slice(0, colon).trimEnd();
+        checkPlainStart(key);
+        key = keyText(key);
+        return this.keyResult(key, body.slice(colon + 1), p.anchor, anchors);
+      }
+      if (!COLON.test(rest)) return null;
+      return this.keyResult(key, rest.replace(/^[ \t]*:/, ''), p.anchor, anchors);
+    } catch {
+      return null;
+    }
+  }
+
+  keyResult(key: string, after: string, anchor: string | null, anchors: Set<string>): Key {
+    if (anchor !== null) anchors.add(anchor);
+    return { key, after, anchors };
+  }
+
+  map(indent: number): Kind {
+    const keys = new Set<string>();
+    for (;;) {
+      const line = this.peek();
+      if (line === undefined) break;
+      const at = indentOf(line);
+      if (at < indent) break;
+      const text = line.slice(at);
+      if (at > indent) return fail();
+      if (isDash(text)) break;
+      const entry = this.scanKey(text);
+      if (entry === null || keys.has(entry.key)) return fail();
+      keys.add(entry.key);
+      this.anchors = entry.anchors;
+      this.value(entry.after, indent, true);
+    }
+    return 'map';
+  }
+
+  seq(indent: number): Kind {
+    for (;;) {
+      const line = this.peek();
+      if (line === undefined) break;
+      const at = indentOf(line);
+      if (at < indent) break;
+      const text = line.slice(at);
+      if (at > indent) return fail();
+      if (!isDash(text)) break;
+      const item = text.slice(1).trimStart();
+      if (item === '' || item.startsWith('#')) {
+        this.ln++;
+      } else {
+        // The item continues on this line, indented to where its text starts.
+        this.lines[this.ln] = ' '.repeat(at + text.length - item.length) + item;
+      }
+      this.node(indent, false);
+    }
+    return 'seq';
+  }
+
+  // The value that starts with `rest` on the current line, under a parent indented `parent`.
+  value(rest: string, parent: number, sameIndentSeq: boolean): Kind {
+    const p = props(rest, 0);
+    const body = rest.slice(p.end);
+    let kind: Kind = 'scalar';
+    if (body === '') {
+      this.ln++;
+      kind = this.node(parent, sameIndentSeq);
+    } else if (body[0] === '|' || body[0] === '>') {
+      if (!BLOCK_HEADER.test(body)) return fail();
+      this.ln++;
+      this.blockScalar(parent);
+    } else if (body[0] === '*') {
+      const m = ALIAS.exec(body);
+      if (m === null || !this.anchors.has(m[0].slice(1)) || !TRAILING.test(body.slice(m[0].length))) return fail();
+      this.ln++;
+    } else if (body[0] === '"' || body[0] === "'" || body[0] === '[' || body[0] === '{') {
+      kind = this.compound(body);
     } else {
-      out += ch;
-      i++;
+      this.plain(body, parent);
+    }
+    if (p.anchor !== null) this.anchors.add(p.anchor);
+    return kind;
+  }
+
+  blockScalar(parent: number): void {
+    while (this.ln < this.lines.length) {
+      const line = this.lines[this.ln] ?? '';
+      if (line.trim() !== '' && indentOf(line) <= parent) break;
+      this.ln++;
     }
   }
-  return { text: out, open: null };
-}
 
-function balanced(text: string): boolean {
-  const stack: string[] = [];
-  for (const ch of text) {
-    if (ch === '[' || ch === '{') stack.push(ch === '[' ? ']' : '}');
-    else if ((ch === ']' || ch === '}') && stack.pop() !== ch) return false;
+  // A quoted scalar or flow collection, which may continue over following lines.
+  compound(body: string): Kind {
+    const s = [body, ...this.lines.slice(this.ln + 1)].join('\n');
+    const open = body[0];
+    const end = open === '[' || open === '{' ? flowEnd(s, 0, this.anchors) : quotedEnd(s, 0);
+    const consumed = s.slice(0, end);
+    const remainder = s.slice(end).split('\n')[0] ?? '';
+    if (!TRAILING.test(remainder)) return fail();
+    this.ln += consumed.split('\n').length;
+    if (open === '[') return 'seq';
+    return open === '{' ? 'map' : 'scalar';
   }
-  return stack.length === 0;
-}
 
-// Every alias must name an anchor defined earlier; a YAML parser reports anything else as unresolved.
-function resolves(text: string, anchors: Set<string>): boolean {
-  for (const m of text.matchAll(ANCHOR)) if (m[1] !== undefined) anchors.add(m[1]);
-  for (const m of text.matchAll(ALIAS)) if (m[1] === undefined || !anchors.has(m[1])) return false;
-  return true;
-}
-
-function validValue(structural: string, anchors: Set<string>): boolean {
-  if (!resolves(structural, anchors)) return false;
-  const value = structural.replace(/^\s*(?:[&!]\S*\s*)+/, '').trim();
-  if (value === '' || BLOCK_SCALAR.test(value) || /^\*\S+$/.test(value)) return true;
-  if (value.startsWith('[') || value.startsWith('{')) return balanced(value);
-  if (/^[@`%\]},]/.test(value)) return false;
-  return !/:(?:\s|$)/.test(value);
-}
-
-// A top-level entry: returns the key and the text after its colon, or null when it is not a mapping key.
-function splitEntry(content: string): { key: string; rest: string } | null {
-  if (content[0] === '"' || content[0] === "'") {
-    const end = quotedEnd(content, 0);
-    const after = end === -1 ? '' : content.slice(end);
-    if (!/^\s*:(?:\s|$)/.test(after)) return null;
-    return { key: content.slice(0, end), rest: after.replace(/^\s*:/, '') };
+  // A plain scalar and its continuation lines, which are indented deeper than `parent`.
+  plain(body: string, parent: number): void {
+    checkPlainStart(body);
+    const first = stripComment(body);
+    if (PLAIN_COLON.test(first)) return fail();
+    let commented = first.length !== body.length;
+    this.ln++;
+    for (;;) {
+      let next = this.ln;
+      while (next < this.lines.length && (this.lines[next] ?? '').trim() === '') next++;
+      const line = this.lines[next];
+      if (line === undefined || indentOf(line) <= parent) return;
+      const text = line.trim();
+      if (commented) return fail();
+      if (text.startsWith('#')) {
+        commented = true;
+      } else {
+        const content = stripComment(text);
+        if (PLAIN_COLON.test(content)) return fail();
+        commented = content.length !== text.length;
+      }
+      this.ln = next + 1;
+    }
   }
-  const m = PLAIN_KEY.exec(content);
-  if (m === null) return null;
-  return { key: m[0].trim(), rest: content.slice(m[0].length).replace(/^\s*:/, '') };
 }
 
 export function isYamlMapping(text: string): boolean {
-  const topKeys = new Set<string>();
-  const anchors = new Set<string>();
-  let open: string | null = null;
-  let inBlockScalar = false;
-  let topEmpty = false;
-  let entries = 0;
-  for (const line of text.split('\n')) {
-    if (open !== null) {
-      open = structure(line, open).open;
-      continue;
-    }
-    if (line.trim() === '') continue;
-    const content = line.trimStart();
-    const indent = line.length - content.length;
-    if (inBlockScalar) {
-      if (indent > 0) continue;
-      inBlockScalar = false;
-    }
-    if (line.slice(0, indent).includes('\t')) return false;
-    const body = structure(content, null);
-    if (body.text.trim() === '') {
-      // A comment line is fine anywhere; an unterminated quote at the start of a line is not.
-      if (body.open !== null) return false;
-      continue;
-    }
-    if (indent > 0) {
-      // Indented lines belong to the preceding entry; only their anchors and aliases are checked.
-      if (!resolves(body.text, anchors)) return false;
-      open = body.open;
-      continue;
-    }
-    if (content.startsWith('- ') && topEmpty) {
-      if (!resolves(body.text, anchors)) return false;
-      open = body.open;
-      continue;
-    }
-    const entry = splitEntry(content);
-    if (entry === null || topKeys.has(entry.key)) return false;
-    topKeys.add(entry.key);
-    const value = structure(entry.rest, null);
-    if (!validValue(value.text, anchors)) return false;
-    topEmpty = value.text.trim() === '';
-    inBlockScalar = BLOCK_SCALAR.test(value.text.trim());
-    open = value.open;
-    entries++;
+  try {
+    return new Reader(text).document() === 'map';
+  } catch {
+    return false;
   }
-  return open === null && entries > 0;
 }

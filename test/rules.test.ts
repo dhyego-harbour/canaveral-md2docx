@@ -25,6 +25,12 @@ test('[B:horizontal-rule-literal] --- in a code fence or inline code stays liter
   assert.deepEqual(parseMarkdown('```\n---\n```\n'), [P('``` --- ```')]);
   assert.deepEqual(parseMarkdown('Use `---` for a rule.\n'), [P('Use `---` for a rule.')]);
   assert.deepEqual(parseMarkdown('~~~\ntext\n---\n~~~\n'), [P('~~~ text --- ~~~')]);
+  // A longer fence is not closed by a shorter one, so the --- after it is still code.
+  assert.deepEqual(parseMarkdown('````\n```\n---\n````\n'), [P('```` ``` --- ````')]);
+  // A closed fence is finished before the next block, even without a blank line.
+  assert.deepEqual(parseMarkdown('```\ncode\n```\n---\n'), [P('``` code ```'), RULE]);
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [P('> ``` > --- > ```')]);
+  assert.deepEqual(parseMarkdown('before `code\n---\nmore` after\n'), [P('before `code --- more` after')]);
 });
 
 test('[B:horizontal-rule-setext] --- directly under a text line is an H2', () => {
@@ -34,6 +40,7 @@ test('[B:horizontal-rule-setext] --- directly under a text line is an H2', () =>
 
 test('[B:horizontal-rule-containers] rules inside list items and blockquotes render as rules', () => {
   assert.deepEqual(parseMarkdown('> ---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('>---\n'), [RULE]);
   assert.deepEqual(parseMarkdown('- ***\n'), [RULE]);
   assert.deepEqual(parseMarkdown('1. ___\n'), [RULE]);
   assert.deepEqual(parseMarkdown('> quote\n\n> ---\n'), [P('> quote'), RULE]);
@@ -58,6 +65,11 @@ test('[B:horizontal-rule-front-matter-alias] unresolved aliases are not front ma
   assert.equal(isYamlMapping('copy: *missing'), false);
   assert.equal(isYamlMapping('copy: [*missing]'), false);
   assert.equal(isYamlMapping('copy: *b\nbase: &b 1'), false);
+  assert.equal(isYamlMapping('copy: [*b, &b 1]'), false);
+  assert.equal(isYamlMapping('base: &b 1\ncopy: [*b]'), true);
+  assert.equal(isYamlMapping('note: see &b and *b'), true);
+  assert.equal(isYamlMapping('self: &a [*a]'), false);
+  assert.equal(isYamlMapping('parent:\n  child: *missing'), false);
   assert.deepEqual(parseMarkdown('---\ncopy: *missing\n---\nBody.\n'), [
     RULE,
     { kind: 'heading', level: 2, text: 'copy: *missing' },
@@ -69,6 +81,16 @@ test('[B:horizontal-rule-front-matter-syntax] YAML syntax errors are not front m
   assert.equal(isYamlMapping('title: "unterminated'), false);
   assert.equal(isYamlMapping('a: b: c'), false);
   assert.equal(isYamlMapping('a: [1, 2'), false);
+  assert.equal(isYamlMapping('parent:\n  child: [1, 2'), false);
+  assert.equal(isYamlMapping('{title: Hi}'), true);
+  assert.equal(isYamlMapping('{title: Hi, tags: [a, b]}'), true);
+  assert.equal(isYamlMapping('parent:\n  child: [1, 2]\n  other: {x: 1}'), true);
+  assert.equal(isYamlMapping('[a, b]'), false);
+  assert.deepEqual(parseMarkdown('---\nparent:\n  child: [1, 2\n---\nBody.\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'parent: child: [1, 2' },
+    P('Body.'),
+  ]);
   assert.equal(isYamlMapping('a: 1\na: 2'), false);
   assert.equal(isYamlMapping('key: |\n  block: with: colons\nnext: 1'), true);
   assert.equal(isYamlMapping("'a: b': 'it''s'"), true);
