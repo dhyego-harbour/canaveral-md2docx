@@ -41,3 +41,5 @@ How the people who own this spec read it, answered when the reviewers read it di
 2. A leading `---` block is front matter only if the whole text between the delimiters parses as a valid YAML mapping with a standard YAML parser; otherwise the opening `---` is handled as an ordinary rule or setext marker.
 
 3. Indentation before `---` is measured in CommonMark columns, where a tab advances to the next tab stop of four, so `- item\n\t---\n` continues the list item and the `---` is a setext underline producing an H2 inside that item.
+
+4. Only the common cases are required: a `---` on its own line in a plain list item or blockquote becomes a rule and one beneath a text line becomes an H2, while unusual layouts (shifted quote markers, empty list markers, a marker followed by five or more spaces) are not required to match CommonMark.
