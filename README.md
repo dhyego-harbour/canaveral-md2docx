@@ -26,6 +26,19 @@ pnpm test
 |---|---|
 | `#` to `######` | Heading 1 to Heading 6 |
 | text between blank lines | a paragraph (source line breaks join into one) |
+| `---`, `***` or `___` on its own line | a horizontal rule |
+
+## Horizontal Rules
+
+```md
+Text above the rule.
+
+---
+
+Text below the rule.
+```
+
+`---`, `***` and `___` all become a horizontal rule: an empty paragraph with a bottom border. The style is fixed and not configurable. Rules also work inside list items and blockquotes. Following CommonMark, `---` directly under a text line is a setext Heading 2, not a rule, and `---` inside a fenced code block stays literal text. See `samples/horizontal-rule.md` for a full example.
 
 Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 
