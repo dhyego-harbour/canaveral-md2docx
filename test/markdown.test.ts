@@ -85,10 +85,21 @@ test('[B:rules] keeps --- in a fence literal and makes a setext H2 under text', 
 });
 
 test('[B:rules] keeps the preceding list item when a later item is underlined', () => {
-  assert.deepEqual(parseMarkdown('- first\n- second\n ---\n'), [
+  assert.deepEqual(parseMarkdown('- first\n- second\n  ---\n'), [
     { kind: 'paragraph', text: '- first' },
     { kind: 'heading', level: 2, text: '- second' },
   ]);
+});
+
+test('[B:rules] treats a one-space dash line after a list item as a rule', () => {
+  assert.deepEqual(parseMarkdown('- first\n- second\n ---\n'), [
+    { kind: 'paragraph', text: '- first - second' },
+    { kind: 'rule' },
+  ]);
+});
+
+test('[B:rules] leaves list documents without underlines unchanged', () => {
+  assert.deepEqual(parseMarkdown('- first\n- second\n'), [{ kind: 'paragraph', text: '- first - second' }]);
 });
 
 test('[B:rules] treats a marker-only blockquote line as a paragraph boundary before a rule', () => {

@@ -85,9 +85,11 @@ function frontMatterEnd(all: string[]): number {
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
+  let itemStart = -1; // index in `lines` of the latest list item, -1 when none
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
+    itemStart = -1;
   };
   const raw = source.replace(/\r\n?/g, '\n').split('\n');
   const all = raw.map((l) => l.trim());
@@ -115,10 +117,17 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'heading', level: heading[1].length as HeadingLevel, text: heading[2] });
       continue;
     }
-    if (/^-+$/.test(line) && lines.length > 0) {
+    // Under a list item, an underline indented less than two spaces is a rule outside the list.
+    const indent = /^ */.exec(raw[i] ?? '')?.[0].length ?? 0;
+    if (/^-+$/.test(line) && lines.length > 0 && !(itemStart >= 0 && indent < 2)) {
       // CommonMark: a dash line directly under text is a setext H2, not a rule.
+      if (itemStart > 0) {
+        blocks.push({ kind: 'paragraph', text: lines.slice(0, itemStart).join(' ') });
+        lines = lines.slice(itemStart);
+      }
       const text = lines.join(' ');
       lines = [];
+      itemStart = -1;
       blocks.push({ kind: 'heading', level: 2, text });
       continue;
     }
@@ -143,8 +152,8 @@ export function parseMarkdown(source: string): Block[] {
         continue;
       }
     }
-    // A new list item starts its own paragraph so a later underline only affects that item.
-    if (LIST_ITEM.test(line)) flush();
+    // Remember where the item starts so a later underline only affects that item.
+    if (LIST_ITEM.test(line)) itemStart = lines.length;
     lines.push(line);
   }
   flush();
