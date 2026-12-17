@@ -35,3 +35,10 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
   assert.match(xml, />New York</);
   assert.match(xml, />After the table\.</);
 });
+
+test('[B:rules] converts a rule to a bordered empty paragraph and leaves fenced --- as text', async () => {
+  const xml = await documentXml('Before\n\n---\n\nAfter\n\n```\n---\n```\n');
+  assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
+  assert.match(xml, /Before.*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*After/s);
+  assert.match(xml, />---</);
+});

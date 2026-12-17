@@ -1,11 +1,22 @@
-// A tiny Markdown reader. Today it knows headings, paragraphs and pipe tables; a new block kind adds a
-// member to `Block` and a case in `parseMarkdown`, and `convert.ts` renders it.
+// A tiny Markdown reader. Today it knows headings, paragraphs, pipe tables, code fences and thematic
+// breaks; a new block kind adds a member to `Block` and a case in `parseMarkdown`, and `convert.ts`
+// renders it.
+import { isMap, parseDocument } from 'yaml';
+
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type Block =
   | { kind: 'heading'; level: HeadingLevel; text: string }
   | { kind: 'paragraph'; text: string }
-  | { kind: 'table'; header: string[]; rows: string[][] };
+  | { kind: 'table'; header: string[]; rows: string[][] }
+  | { kind: 'code'; lines: string[] }
+  | { kind: 'thematicBreak' };
+
+const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
+const SETEXT_H2 = /^-+$/;
+const FENCE = /^(`{3,}|~{3,})/;
+const QUOTE_PREFIX = /^(?:>[ \t]*)+/;
+const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
@@ -42,6 +53,23 @@ function fit(cells: string[], columns: number): string[] {
   return Array.from({ length: columns }, (_, i) => cells[i] ?? '');
 }
 
+// A rule on its own line, or the only content of a blockquote or list item.
+function isRule(line: string): boolean {
+  if (THEMATIC_BREAK.test(line)) return true;
+  const inner = line.replace(QUOTE_PREFIX, '').replace(LIST_MARKER, '');
+  return inner !== line && THEMATIC_BREAK.test(inner);
+}
+
+// Returns the index after a leading front matter block, or 0. The whole block must parse as a YAML
+// mapping; anything else leaves the opening `---` to be read as a rule or setext marker.
+function frontMatterEnd(lines: string[]): number {
+  if (lines[0] !== '---') return 0;
+  const end = lines.findIndex((l, i) => i > 0 && (l === '---' || l === '...'));
+  if (end < 0) return 0;
+  const doc = parseDocument(lines.slice(1, end).join('\n'));
+  return doc.errors.length === 0 && isMap(doc.contents) ? end + 1 : 0;
+}
+
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
@@ -49,9 +77,22 @@ export function parseMarkdown(source: string): Block[] {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
   };
-  const all = source.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
-  for (let i = 0; i < all.length; i++) {
+  const raw = source.replace(/\r\n?/g, '\n').split('\n');
+  const all = raw.map((l) => l.trim());
+  for (let i = frontMatterEnd(all); i < all.length; i++) {
     const line = all[i] ?? '';
+    const fence = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      flush();
+      const body: string[] = [];
+      for (i++; i < all.length; i++) {
+        const l = all[i] ?? '';
+        if (l.startsWith(fence) && l.replace(/^[`~]+/, '') === '') break;
+        body.push(raw[i] ?? '');
+      }
+      blocks.push({ kind: 'code', lines: body });
+      continue;
+    }
     if (line === '') {
       flush();
       continue;
@@ -60,6 +101,16 @@ export function parseMarkdown(source: string): Block[] {
     if (heading?.[1] !== undefined && heading[2] !== undefined) {
       flush();
       blocks.push({ kind: 'heading', level: heading[1].length as HeadingLevel, text: heading[2] });
+      continue;
+    }
+    if (SETEXT_H2.test(line) && lines.length > 0) {
+      blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
+      lines = [];
+      continue;
+    }
+    if (isRule(line)) {
+      flush();
+      blocks.push({ kind: 'thematicBreak' });
       continue;
     }
     if (UNESCAPED_PIPE.test(line)) {

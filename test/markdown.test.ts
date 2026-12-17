@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
@@ -54,5 +54,44 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
   assert.deepEqual(parseMarkdown('| A | B |\n| - | - |\n| 1 | 2 |\n# Next | Details\n'), [
     { kind: 'table', header: ['A', 'B'], rows: [['1', '2']] },
     { kind: 'heading', level: 1, text: 'Next | Details' },
+  ]);
+});
+
+const RULE = { kind: 'thematicBreak' } as const;
+
+test('[B:rules] reads ---, *** and ___ as rules, with trailing whitespace', () => {
+  assert.deepEqual(parseMarkdown('---\n'), [RULE]);
+  assert.deepEqual(parseMarkdown('A\n\n***  \n\n___\n\nB\n'), [
+    { kind: 'paragraph', text: 'A' },
+    RULE,
+    RULE,
+    { kind: 'paragraph', text: 'B' },
+  ]);
+});
+
+test('[B:rules] keeps --- literal in code fences and inline code', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n\nUse `---` here\n'), [
+    { kind: 'code', lines: ['---'] },
+    { kind: 'paragraph', text: 'Use `---` here' },
+  ]);
+});
+
+test('[B:rules] reads --- under a text line as a setext H2', () => {
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('Title\n***\n'), [{ kind: 'paragraph', text: 'Title' }, RULE]);
+});
+
+test('[B:rules] reads a rule inside a list item and a blockquote', () => {
+  assert.deepEqual(parseMarkdown('- ---\n\n> ---\n'), [RULE, RULE]);
+});
+
+test('[B:rules] skips YAML front matter but not a block that is not a mapping', () => {
+  assert.deepEqual(parseMarkdown('---\ntitle: "a: b"\n"k: x": 1\n---\nBody\n'), [
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+  assert.deepEqual(parseMarkdown('---\njust text\n---\nBody\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'just text' },
+    { kind: 'paragraph', text: 'Body' },
   ]);
 });
