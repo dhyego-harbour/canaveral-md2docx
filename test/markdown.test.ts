@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
@@ -55,4 +55,31 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
     { kind: 'table', header: ['A', 'B'], rows: [['1', '2']] },
     { kind: 'heading', level: 1, text: 'Next | Details' },
   ]);
+});
+
+test('[B:rules] parses ---, *** and ___ as rules and spaced variants too', () => {
+  assert.deepEqual(parseMarkdown('---\n\n***\n\n___\n\n- - -\n'), [
+    { kind: 'rule' },
+    { kind: 'rule' },
+    { kind: 'rule' },
+    { kind: 'rule' },
+  ]);
+});
+
+test('[B:rules] skips valid YAML front matter but treats other leading --- as rules', () => {
+  assert.deepEqual(parseMarkdown('---\n"a:b": 1\ntitle: Hi\n---\n\nBody\n'), [{ kind: 'paragraph', text: 'Body' }]);
+  assert.deepEqual(parseMarkdown('---\n\nBody\n\n---\n'), [
+    { kind: 'rule' },
+    { kind: 'paragraph', text: 'Body' },
+    { kind: 'rule' },
+  ]);
+  assert.deepEqual(parseMarkdown('---\njust text\n---\n'), [
+    { kind: 'rule' },
+    { kind: 'heading', level: 2, text: 'just text' },
+  ]);
+});
+
+test('[B:rules] keeps --- in a fence literal and makes a setext H2 under text', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
 });

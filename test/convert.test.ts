@@ -35,3 +35,28 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
   assert.match(xml, />New York</);
   assert.match(xml, />After the table\.</);
 });
+
+const RULE = /<w:p><w:pPr><w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr><w:spacing [^>]*\/><\/w:pPr><\/w:p>/g;
+
+test('[B:rules] renders ---, *** and ___ as bordered empty paragraphs between paragraphs', async () => {
+  const xml = await documentXml('One\n\n---\n\nTwo\n\n***\n\n___\n\nThree\n');
+  assert.equal(xml.match(RULE)?.length, 3);
+  assert.match(xml, />One<\/w:t><\/w:r><\/w:p><w:p><w:pPr><w:pBdr>/);
+});
+
+test('[B:rules] renders a rule inside a list item and a blockquote the same way', async () => {
+  assert.equal((await documentXml('- ---\n\n> ---\n')).match(RULE)?.length, 2);
+});
+
+test('[B:rules] keeps --- literal in a code fence and in inline code', async () => {
+  const xml = await documentXml('```\n---\n```\n\nUse `---` here\n');
+  assert.equal(xml.match(RULE), null);
+  assert.match(xml, />---</);
+  assert.match(xml, /Use `---` here/);
+});
+
+test('[B:rules] treats --- under a text line as a setext H2, not a rule', async () => {
+  const xml = await documentXml('Title\n---\n');
+  assert.equal(xml.match(RULE), null);
+  assert.match(xml, /<w:pStyle w:val="Heading2"\/>/);
+});
