@@ -27,6 +27,24 @@ pnpm test
 | `#` to `######` | Heading 1 to Heading 6 |
 | text between blank lines | a paragraph (source line breaks join into one) |
 
+### Horizontal rules
+
+A line holding only `---` becomes a horizontal line between the blocks around it. `***` and `___` work the same way.
+
+```md
+First paragraph.
+
+---
+
+Second paragraph.
+```
+
+- The rule is an empty paragraph with a bottom border. The style is fixed and not configurable.
+- `---` directly under a text line is a setext H2 heading (CommonMark), not a rule.
+- `---` inside a fenced code block or inline code stays literal text.
+
+See `samples/horizontal-rules.md` for a full example.
+
 Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 
 ## Checks
