@@ -1,11 +1,20 @@
-// A tiny Markdown reader. Today it knows headings, paragraphs and pipe tables; a new block kind adds a
-// member to `Block` and a case in `parseMarkdown`, and `convert.ts` renders it.
+// A tiny Markdown reader. Today it knows headings, paragraphs, pipe tables, rules and fenced code; a new
+// block kind adds a member to `Block` and a case in `parseMarkdown`, and `convert.ts` renders it.
+import { parse as parseYaml } from 'yaml';
+
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type Block =
   | { kind: 'heading'; level: HeadingLevel; text: string }
   | { kind: 'paragraph'; text: string }
-  | { kind: 'table'; header: string[]; rows: string[][] };
+  | { kind: 'table'; header: string[]; rows: string[][] }
+  | { kind: 'rule' }
+  | { kind: 'code'; lines: string[] };
+
+const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
+const SETEXT_H2 = /^-+$/;
+const PREFIXED_RULE = /^(?:(?:>[ \t]?|[-*+][ \t]+)[ \t]*)+(?:-{3,}|\*{3,}|_{3,})$/;
+const FENCE = /^(`{3,}|~{3,})/;
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
@@ -42,6 +51,27 @@ function fit(cells: string[], columns: number): string[] {
   return Array.from({ length: columns }, (_, i) => cells[i] ?? '');
 }
 
+// Rules also count inside a blockquote or list item (`> ---`, `- ---`), rendered the same way.
+function isRule(line: string): boolean {
+  return RULE.test(line) || PREFIXED_RULE.test(line);
+}
+
+// Index of the line closing a leading front matter block, or -1 when the file has none. The block counts
+// only if everything between the delimiters parses as a YAML mapping; otherwise the opening `---` stays an
+// ordinary rule or setext marker.
+function frontMatterEnd(lines: string[]): number {
+  if (lines[0]?.trimEnd() !== '---') return -1;
+  const end = lines.findIndex((l, i) => i > 0 && (l.trim() === '---' || l.trim() === '...'));
+  if (end < 0) return -1;
+  try {
+    const data: unknown = parseYaml(lines.slice(1, end).join('\n'));
+    const isMapping = typeof data === 'object' && data !== null && !Array.isArray(data);
+    return isMapping ? end : -1;
+  } catch {
+    return -1;
+  }
+}
+
 export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
@@ -49,11 +79,30 @@ export function parseMarkdown(source: string): Block[] {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
   };
-  const all = source.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
-  for (let i = 0; i < all.length; i++) {
+  const raw = source.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+  const all = raw.map((l) => l.trim());
+  for (let i = frontMatterEnd(raw) + 1; i < all.length; i++) {
     const line = all[i] ?? '';
     if (line === '') {
       flush();
+      continue;
+    }
+    const fence = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      flush();
+      const code: string[] = [];
+      for (i++; i < all.length && !(all[i] ?? '').startsWith(fence); i++) code.push(raw[i] ?? '');
+      blocks.push({ kind: 'code', lines: code });
+      continue;
+    }
+    if (lines.length > 0 && SETEXT_H2.test(line)) {
+      blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
+      lines = [];
+      continue;
+    }
+    if (isRule(line)) {
+      flush();
+      blocks.push({ kind: 'rule' });
       continue;
     }
     const heading = HEADING.exec(line);

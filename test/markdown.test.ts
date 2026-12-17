@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
@@ -55,4 +55,48 @@ test('[B:tables] ends a table at a blank line, a non-table line or a heading', (
     { kind: 'table', header: ['A', 'B'], rows: [['1', '2']] },
     { kind: 'heading', level: 1, text: 'Next | Details' },
   ]);
+});
+
+const RULE = { kind: 'rule' };
+
+test('[B:rules] turns ---, *** and ___ into rules between paragraphs', () => {
+  for (const marker of ['---', '***', '___', '---  ']) {
+    assert.deepEqual(parseMarkdown(`One.\n\n${marker}\n\nTwo.\n`), [
+      { kind: 'paragraph', text: 'One.' },
+      RULE,
+      { kind: 'paragraph', text: 'Two.' },
+    ]);
+  }
+  assert.deepEqual(parseMarkdown('---\n'), [RULE]);
+});
+
+test('[B:rules] reads --- under a text line as a setext H2 and *** as a rule', () => {
+  assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('Text\n***\n'), [{ kind: 'paragraph', text: 'Text' }, RULE]);
+});
+
+test('[B:rules] keeps --- literal in fenced and inline code', () => {
+  assert.deepEqual(parseMarkdown('```\n---\n```\n\nUse `---` here.\n'), [
+    { kind: 'code', lines: ['---'] },
+    { kind: 'paragraph', text: 'Use `---` here.' },
+  ]);
+});
+
+test('[B:rules] finds rules inside list items and blockquotes', () => {
+  assert.deepEqual(parseMarkdown('- ---\n\n> ---\n\n> > ***\n'), [RULE, RULE, RULE]);
+});
+
+test('[B:rules] skips leading front matter only when it is a YAML mapping', () => {
+  assert.deepEqual(parseMarkdown('---\ntitle: Report\n"a: b": 1\n---\nBody.\n'), [
+    { kind: 'paragraph', text: 'Body.' },
+  ]);
+  // Not a mapping: the opening --- is a rule and the closing one a setext marker.
+  assert.deepEqual(parseMarkdown('---\nJust text\n---\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: 'Just text' },
+  ]);
+  assert.deepEqual(parseMarkdown('---\n- a\n- b\n---\n').at(0), RULE);
+  assert.deepEqual(parseMarkdown('---\nkey: [unclosed\n---\nBody\n').at(0), RULE);
+  // Only at the very start of the file.
+  assert.deepEqual(parseMarkdown('Intro.\n\n---\ntitle: x\n---\n').at(1), RULE);
 });

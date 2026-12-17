@@ -53,6 +53,18 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text });
     case 'table':
       return renderTable(block.header, block.rows);
+    case 'rule':
+      // An empty paragraph whose bottom border spans the text width; the style is fixed on purpose.
+      return new Paragraph({
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } },
+        spacing: { before: 60, after: 60 },
+      });
+    case 'code':
+      return new Paragraph({
+        children: block.lines.map(
+          (text, i) => new TextRun({ text, font: 'Courier New', break: i > 0 ? 1 : 0 }),
+        ),
+      });
   }
 }
 

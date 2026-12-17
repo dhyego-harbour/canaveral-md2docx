@@ -12,7 +12,16 @@ Third paragraph, after a star rule.
 
 ___
 
-Last paragraph, after an underscore rule.
+Fourth paragraph, after an underscore rule.
+
+- ---
+
+> ---
+
+A line of text with `---` in inline code stays literal.
+
+Setext Heading
+---
 
 ```
 ---

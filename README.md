@@ -39,13 +39,17 @@ First paragraph.
 Second paragraph.
 ```
 
-- The rule is an empty paragraph with a bottom border. The style is fixed and not configurable.
+- The rule is an empty paragraph with a full-width bottom border and minimal spacing. The style is fixed and not configurable.
+- Rules also work inside list items (`- ---`) and blockquotes (`> ---`) with the same rendering.
+- A leading `---` block is front matter, and skipped, only if everything up to the closing `---` parses as a YAML mapping; otherwise it is a rule.
 - `---` directly under a text line is a setext H2 heading (CommonMark), not a rule.
 - `---` inside a fenced code block or inline code stays literal text.
 
 See `samples/horizontal-rules.md` for a full example.
 
-Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
+## Contributing
+
+See [AGENTS.md](AGENTS.md) for the layout and the rules the factory gate enforces.
 
 ## Checks
 
