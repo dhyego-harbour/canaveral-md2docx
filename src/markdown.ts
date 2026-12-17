@@ -53,6 +53,14 @@ function fit(cells: string[], columns: number): string[] {
   return Array.from({ length: columns }, (_, i) => cells[i] ?? '');
 }
 
+// Whether a line opens a list item. Mid-paragraph, only bullets and ordered lists starting at 1 can
+// interrupt; `2. text` there is a plain continuation line.
+function startsListItem(line: string, first: boolean): boolean {
+  const marker = LIST_MARKER.exec(line)?.[0];
+  if (marker === undefined) return false;
+  return first || /^[-*+]/.test(marker) || /^0{0,8}1[.)]/.test(marker);
+}
+
 // A rule on its own line, or the only content of a blockquote or list item.
 function isRule(line: string): boolean {
   if (THEMATIC_BREAK.test(line)) return true;
@@ -106,7 +114,7 @@ export function parseMarkdown(source: string): Block[] {
       continue;
     }
     // A quote or list line is its own block, so the underline after it is a rule, not a setext marker.
-    const plain = lines.every((l) => !l.startsWith('>') && !LIST_MARKER.test(l));
+    const plain = lines.every((l, n) => !l.startsWith('>') && !startsListItem(l, n === 0));
     if (SETEXT_H2.test(line) && lines.length > 0 && plain) {
       blocks.push({ kind: 'heading', level: 2, text: lines.join(' ') });
       lines = [];

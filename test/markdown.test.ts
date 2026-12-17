@@ -95,6 +95,16 @@ test('[B:rules] reads --- after a list item or blockquote line as a rule, not a 
   assert.deepEqual(parseMarkdown('> text\n---\n'), [{ kind: 'paragraph', text: '> text' }, RULE]);
 });
 
+test('[B:rules] keeps a setext H2 when a non-interrupting ordered marker is a continuation line', () => {
+  assert.deepEqual(parseMarkdown('Intro\n2. continuation\n---\n'), [
+    { kind: 'heading', level: 2, text: 'Intro 2. continuation' },
+  ]);
+  assert.deepEqual(parseMarkdown('Intro\n1. item\n---\n'), [
+    { kind: 'paragraph', text: 'Intro 1. item' },
+    RULE,
+  ]);
+});
+
 test('[B:rules] validates front matter with its YAML indentation intact', () => {
   assert.deepEqual(parseMarkdown('---\na: 1\n  b: 2\n---\nBody\n'), [
     RULE,
