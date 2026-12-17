@@ -38,6 +38,13 @@ test('[B:tables] converts the sample table to a full-width bordered Word table',
 
 test('[B:horizontal-rules] renders --- as a bordered empty paragraph between two paragraphs', async () => {
   const xml = await documentXml('One\n\n---\n\nTwo\n');
-  assert.match(xml, /One<\/w:t>.*<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>.*Two<\/w:t>/s);
-  assert.equal(xml.match(/<w:pBdr>/g)?.length, 1);
+  const paragraphs = xml.match(/<w:p>.*?<\/w:p>/gs) ?? [];
+  assert.equal(paragraphs.length, 3);
+  const [one, rule, two] = paragraphs;
+  assert.match(one ?? '', /One<\/w:t>/);
+  assert.doesNotMatch(one ?? '', /<w:pBdr>/);
+  assert.match(rule ?? '', /<w:pBdr><w:bottom [^>]*w:val="single"[^>]*\/><\/w:pBdr>/);
+  assert.doesNotMatch(rule ?? '', /<w:r>|<w:t[ >]/);
+  assert.match(two ?? '', /Two<\/w:t>/);
+  assert.doesNotMatch(two ?? '', /<w:pBdr>/);
 });

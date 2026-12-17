@@ -37,9 +37,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
   assert.deepEqual(parseMarkdown('| A | B |\n| --- |\n'), [
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
-  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
-  ]);
+  assert.deepEqual(parseMarkdown('a | b\n---\n'), [{ kind: 'heading', level: 2, text: 'a | b' }]);
 });
 
 test('[B:tables] ends a table at a blank line, a non-table line or a heading', () => {
@@ -93,4 +91,52 @@ test('[B:horizontal-rules] skips valid YAML front matter but not other leading -
     { kind: 'paragraph', text: 'Body' },
   ]);
   assert.deepEqual(parseMarkdown('---\n\nText\n\n---\n'), [RULE, { kind: 'paragraph', text: 'Text' }, RULE]);
+  assert.deepEqual(parseMarkdown('---\n!!timestamp 2024-01-01\n---\n\nBody\n'), [
+    RULE,
+    { kind: 'heading', level: 2, text: '!!timestamp 2024-01-01' },
+    { kind: 'paragraph', text: 'Body' },
+  ]);
+});
+
+test('[B:horizontal-rules] closes a fence only with a matching, long enough marker', () => {
+  assert.deepEqual(parseMarkdown('````\n```\n---\n````\n'), [{ kind: 'code', lines: ['```', '---'] }]);
+  assert.deepEqual(parseMarkdown('~~~\n```\n---\n~~~\n'), [{ kind: 'code', lines: ['```', '---'] }]);
+  assert.deepEqual(parseMarkdown('```\n--- ```\n---\n```\n'), [{ kind: 'code', lines: ['--- ```', '---'] }]);
+});
+
+test('[B:horizontal-rules] does not read an inline code span as a fence', () => {
+  assert.deepEqual(parseMarkdown('```---```\n\nNext\n'), [
+    { kind: 'paragraph', text: '```---```' },
+    { kind: 'paragraph', text: 'Next' },
+  ]);
+});
+
+test('[B:horizontal-rules] reads fences and setext headings inside a blockquote or list item', () => {
+  assert.deepEqual(parseMarkdown('> ```\n> ---\n> ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('- ```\n  ---\n  ```\n'), [{ kind: 'code', lines: ['---'] }]);
+  assert.deepEqual(parseMarkdown('> Title\n> ---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
+  assert.deepEqual(parseMarkdown('- item\n  ---\n'), [{ kind: 'heading', level: 2, text: 'item' }]);
+});
+
+test('[B:horizontal-rules] reads --- after a list item or quote as a rule, not a heading', () => {
+  assert.deepEqual(parseMarkdown('- item\n---\n'), [{ kind: 'paragraph', text: 'item' }, RULE]);
+  assert.deepEqual(parseMarkdown('> quote\n\n---\n'), [{ kind: 'paragraph', text: 'quote' }, RULE]);
+});
+
+test('[B:horizontal-rules] keeps setext H2 when the text has an escaped pipe or a pipe in code', () => {
+  assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
+  ]);
+  assert.deepEqual(parseMarkdown('Use `a|b`\n---\n'), [{ kind: 'heading', level: 2, text: 'Use `a|b`' }]);
+});
+
+test('[B:horizontal-rules] treats an indented --- as text, not a rule', () => {
+  assert.deepEqual(parseMarkdown('Text\n\n    ---\n'), [
+    { kind: 'paragraph', text: 'Text' },
+    { kind: 'paragraph', text: '---' },
+  ]);
+  assert.deepEqual(parseMarkdown('- item\n\n      ---\n'), [
+    { kind: 'paragraph', text: 'item' },
+    { kind: 'paragraph', text: '---' },
+  ]);
 });
