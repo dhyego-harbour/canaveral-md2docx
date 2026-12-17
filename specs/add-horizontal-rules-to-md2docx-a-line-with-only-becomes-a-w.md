@@ -37,3 +37,5 @@ See the questions list for items a reviewer must settle before implementation.
 How the people who own this spec read it, answered when the reviewers read it differently. Each binds like the rest of the spec.
 
 1. A leading `---` block is front matter only if the entire block between the delimiters parses as valid YAML mapping content, including quoted keys containing colons, and otherwise the delimiters are treated as rules (or a setext H2 per CommonMark).
+
+2. A leading `---` block is front matter only if the whole text between the delimiters parses as a valid YAML mapping with a standard YAML parser; otherwise the opening `---` is handled as an ordinary rule or setext marker.
