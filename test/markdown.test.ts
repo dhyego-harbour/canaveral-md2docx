@@ -83,3 +83,17 @@ test('[B:rules] keeps --- in a fence literal and makes a setext H2 under text', 
   assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
   assert.deepEqual(parseMarkdown('Title\n---\n'), [{ kind: 'heading', level: 2, text: 'Title' }]);
 });
+
+test('[B:rules] keeps the preceding list item when a later item is underlined', () => {
+  assert.deepEqual(parseMarkdown('- first\n- second\n ---\n'), [
+    { kind: 'paragraph', text: '- first' },
+    { kind: 'heading', level: 2, text: '- second' },
+  ]);
+});
+
+test('[B:rules] treats a marker-only blockquote line as a paragraph boundary before a rule', () => {
+  assert.deepEqual(parseMarkdown('> text\n>\n> ---\n'), [
+    { kind: 'paragraph', text: '> text' },
+    { kind: 'rule' },
+  ]);
+});

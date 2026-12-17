@@ -45,7 +45,10 @@ test('[B:rules] renders ---, *** and ___ as bordered empty paragraphs between pa
 });
 
 test('[B:rules] renders a rule inside a list item and a blockquote the same way', async () => {
-  assert.equal((await documentXml('- ---\n\n> ---\n')).match(RULE)?.length, 2);
+  const xml = await documentXml('- item\n\n  ---\n\n> quote\n>\n> ---\n');
+  assert.equal(xml.match(RULE)?.length, 2);
+  assert.match(xml, />- item</);
+  assert.match(xml, />&gt; quote</);
 });
 
 test('[B:rules] keeps --- literal in a code fence and in inline code', async () => {

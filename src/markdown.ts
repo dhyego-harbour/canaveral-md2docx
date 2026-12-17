@@ -16,6 +16,7 @@ const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
 const FENCE = /^(`{3,}|~{3,})/;
 const FENCE_CLOSE = /^(?:`{3,}|~{3,})$/;
 const CONTAINER_PREFIX = /^(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+)/;
+const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
 const DELIMITER_CELL = /^:?-+:?$/;
 
@@ -61,6 +62,13 @@ function isThematicBreak(line: string): boolean {
   }
 }
 
+// A line such as `>` or `> >` has only quote markers, so it ends the paragraph like a blank line.
+function isBlankInContainer(line: string): boolean {
+  let rest = line;
+  while (rest.startsWith('>')) rest = rest.slice(1).trim();
+  return rest === '';
+}
+
 // Index of the closing delimiter when a leading `---` block is a valid YAML mapping, else -1.
 function frontMatterEnd(all: string[]): number {
   if (all[0] !== '---') return -1;
@@ -97,7 +105,7 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'code', lines: code });
       continue;
     }
-    if (line === '') {
+    if (line === '' || (line.startsWith('>') && isBlankInContainer(line))) {
       flush();
       continue;
     }
@@ -135,6 +143,8 @@ export function parseMarkdown(source: string): Block[] {
         continue;
       }
     }
+    // A new list item starts its own paragraph so a later underline only affects that item.
+    if (LIST_ITEM.test(line)) flush();
     lines.push(line);
   }
   flush();
