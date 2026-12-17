@@ -13,9 +13,9 @@ export type Block =
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 const THEMATIC_BREAK = /^([-*_])(?:[ \t]*\1){2,}$/;
-const FENCE = /^(`{3,}|~{3,})/;
+const FENCE = /^(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^(?:`{3,}|~{3,})$/;
-const CONTAINER_PREFIX = /^(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+)/;
+const LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/;
 const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 const UNESCAPED_PIPE = /(?:^|[^\\])\|/;
 const DELIMITER_CELL = /^:?-+:?$/;
@@ -51,14 +51,49 @@ function fit(cells: string[], columns: number): string[] {
   return Array.from({ length: columns }, (_, i) => cells[i] ?? '');
 }
 
-// A rule may sit inside a blockquote or list item, so container markers are peeled off first.
-function isThematicBreak(line: string): boolean {
-  let rest = line;
+interface Peeled {
+  quotes: number; // blockquote markers peeled
+  col: number; // CommonMark column where `rest` starts (a tab advances to the next stop of four)
+  base: number; // column where the innermost container's content starts
+  item: number; // content column of the last list marker peeled, -1 when none
+  rest: string;
+}
+
+// Peels blockquote markers (and, with `lists`, list markers) until a thematic break or other content shows.
+function peel(line: string, lists: boolean): Peeled {
+  let pos = 0;
+  let col = 0;
+  let base = 0;
+  let item = -1;
+  let quotes = 0;
+  const skip = (): void => {
+    while (line[pos] === ' ' || line[pos] === '\t') col += line[pos++] === ' ' ? 1 : 4 - (col % 4);
+  };
   for (;;) {
-    if (THEMATIC_BREAK.test(rest)) return true;
-    const marker = CONTAINER_PREFIX.exec(rest);
-    if (!marker) return false;
-    rest = rest.slice(marker[0].length).trim();
+    skip();
+    const rest = line.slice(pos);
+    const done = { quotes, col, base, item, rest };
+    if (col - base >= 4 || (lists && THEMATIC_BREAK.test(rest.trimEnd()))) return done;
+    if (rest.startsWith('>')) {
+      quotes++;
+      pos++;
+      col++;
+      if (line[pos] === ' ') {
+        pos++;
+        col++;
+      }
+      base = col;
+      continue;
+    }
+    const marker = lists ? LIST_MARKER.exec(rest) : null;
+    if (!marker) return done;
+    pos += marker[0].length;
+    col += marker[0].length;
+    const before = col;
+    skip();
+    // A blank item or one followed by indented code has its content one column after the marker.
+    if (pos >= line.length || col - before >= 5) col = before + 1;
+    item = base = col;
   }
 }
 
@@ -69,13 +104,14 @@ function isBlankInContainer(line: string): boolean {
   return rest === '';
 }
 
-// Index of the closing delimiter when a leading `---` block is a valid YAML mapping, else -1.
-function frontMatterEnd(all: string[]): number {
-  if (all[0] !== '---') return -1;
-  const end = all.findIndex((l, i) => i > 0 && (l === '---' || l === '...'));
+// Index of the closing delimiter when a leading `---` block is a valid YAML mapping, else -1. The YAML is
+// parsed as written, since its indentation is significant.
+function frontMatterEnd(raw: string[]): number {
+  if (raw[0]?.trimEnd() !== '---') return -1;
+  const end = raw.findIndex((l, i) => i > 0 && (l.trimEnd() === '---' || l.trimEnd() === '...'));
   if (end < 0) return -1;
   try {
-    const data: unknown = parseYaml(all.slice(1, end).join('\n'));
+    const data: unknown = parseYaml(raw.slice(1, end).join('\n'));
     return typeof data === 'object' && data !== null && !Array.isArray(data) ? end : -1;
   } catch {
     return -1;
@@ -86,23 +122,39 @@ export function parseMarkdown(source: string): Block[] {
   const blocks: Block[] = [];
   let lines: string[] = [];
   let itemStart = -1; // index in `lines` of the latest list item, -1 when none
+  let itemContent = 0; // column where that item's content starts
+  let paraQuotes = 0; // blockquote depth of the open paragraph
   const flush = (): void => {
     if (lines.length > 0) blocks.push({ kind: 'paragraph', text: lines.join(' ') });
     lines = [];
     itemStart = -1;
   };
+  // A line continuing the open list item is measured from the item's content column.
+  const baseOf = (p: Peeled): number =>
+    itemStart >= 0 && p.item < 0 && p.quotes === paraQuotes && p.col >= itemContent ? itemContent : p.base;
   const raw = source.replace(/\r\n?/g, '\n').split('\n');
   const all = raw.map((l) => l.trim());
-  for (let i = frontMatterEnd(all) + 1; i < all.length; i++) {
+  for (let i = frontMatterEnd(raw) + 1; i < all.length; i++) {
     const line = all[i] ?? '';
-    const fence = FENCE.exec(line)?.[1];
-    if (fence !== undefined) {
+    const p = peel(raw[i] ?? '', true);
+    const indented = p.col - baseOf(p) >= 4; // CommonMark indented code: no fence or rule here
+    const open = indented ? null : FENCE.exec(p.rest.trimEnd());
+    const fence = open?.[1];
+    if (fence !== undefined && !(fence.startsWith('`') && open?.[2]?.includes('`'))) {
       flush();
       const code: string[] = [];
+      const content = Math.max(p.item, baseOf(p));
       for (i++; i < all.length; i++) {
-        const current = all[i] ?? '';
-        if (FENCE_CLOSE.test(current) && current.startsWith(fence)) break;
-        code.push(raw[i] ?? '');
+        const c = peel(raw[i] ?? '', false);
+        const lead = c.col - c.base;
+        const need = Math.max(0, content - c.base);
+        const text = c.rest.trim();
+        if (c.quotes < p.quotes || (text !== '' && lead < need)) {
+          i--; // the container ended, so the fence closes implicitly
+          break;
+        }
+        if (lead - need < 4 && FENCE_CLOSE.test(text) && text.startsWith(fence)) break;
+        code.push(p.quotes === 0 && need === 0 ? (raw[i] ?? '') : ' '.repeat(Math.max(0, lead - need)) + c.rest);
       }
       blocks.push({ kind: 'code', lines: code });
       continue;
@@ -117,9 +169,16 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'heading', level: heading[1].length as HeadingLevel, text: heading[2] });
       continue;
     }
-    // Under a list item, an underline indented less than two spaces is a rule outside the list.
-    const indent = /^ */.exec(raw[i] ?? '')?.[0].length ?? 0;
-    if (/^-+$/.test(line) && lines.length > 0 && !(itemStart >= 0 && indent < 2)) {
+    // A dash line is a setext underline only in the same container as the text and, under a list item,
+    // only when indented to the item's content column; otherwise it is a rule outside.
+    const u = peel(raw[i] ?? '', false);
+    if (
+      lines.length > 0 &&
+      /^-+$/.test(u.rest.trimEnd()) &&
+      u.quotes === paraQuotes &&
+      u.col - baseOf(u) < 4 &&
+      !(itemStart >= 0 && u.col < itemContent)
+    ) {
       // CommonMark: a dash line directly under text is a setext H2, not a rule.
       if (itemStart > 0) {
         blocks.push({ kind: 'paragraph', text: lines.slice(0, itemStart).join(' ') });
@@ -131,7 +190,7 @@ export function parseMarkdown(source: string): Block[] {
       blocks.push({ kind: 'heading', level: 2, text });
       continue;
     }
-    if (isThematicBreak(line)) {
+    if (!indented && THEMATIC_BREAK.test(p.rest.trimEnd())) {
       flush();
       blocks.push({ kind: 'rule' });
       continue;
@@ -153,7 +212,11 @@ export function parseMarkdown(source: string): Block[] {
       }
     }
     // Remember where the item starts so a later underline only affects that item.
-    if (LIST_ITEM.test(line)) itemStart = lines.length;
+    if (lines.length === 0) paraQuotes = p.quotes;
+    if (LIST_ITEM.test(line)) {
+      itemStart = lines.length;
+      itemContent = p.item;
+    }
     lines.push(line);
   }
   flush();
