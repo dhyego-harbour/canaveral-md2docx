@@ -51,6 +51,13 @@ function render(block: Block): Paragraph | Table {
       return new Paragraph({ text: block.text, heading: HEADINGS[block.level] });
     case 'paragraph':
       return new Paragraph({ text: block.text });
+    case 'rule':
+      // `between` keeps consecutive rules apart: Word merges adjacent paragraphs with equal borders.
+      return new Paragraph({ border: { bottom: LINE, between: LINE }, spacing: { before: 60, after: 60 } });
+    case 'code':
+      return new Paragraph({
+        children: block.lines.map((text, i) => new TextRun({ text, font: 'Courier New', break: i > 0 ? 1 : 0 })),
+      });
     case 'table':
       return renderTable(block.header, block.rows);
   }
