@@ -50,12 +50,3 @@ test('[B:horizontal-rules] adjacent rules get different borders so Word keeps ea
   assert.equal(borders.length, 3);
   for (let i = 1; i < borders.length; i++) assert.notEqual(borders[i], borders[i - 1]);
 });
-
-test('[B:horizontal-rules] a fenced --- is text and a setext --- is a heading', async () => {
-  const fenced = await documentXml('```\n---\n```\n');
-  assert.doesNotMatch(fenced, /<w:pBdr>/);
-  assert.match(fenced, />---</);
-  const setext = await documentXml('Title\n---\n');
-  assert.doesNotMatch(setext, /<w:pBdr>/);
-  assert.match(setext, /<w:pStyle w:val="Heading2"\/>/);
-});

@@ -38,7 +38,7 @@ test('[B:tables] keeps lines as a paragraph without a valid delimiter row', () =
     { kind: 'paragraph', text: '| A | B | | --- |' },
   ]);
   assert.deepEqual(parseMarkdown('Status \\| pending\n---\n'), [
-    { kind: 'paragraph', text: 'Status \\| pending ---' },
+    { kind: 'heading', level: 2, text: 'Status \\| pending' },
   ]);
 });
 
@@ -76,6 +76,36 @@ test('[B:horizontal-rules] --- under a text line is a setext H2', () => {
   assert.deepEqual(kinds('> Title\n---\n'), ['paragraph', 'thematicBreak']);
 });
 
+test('[B:horizontal-rules] a rule ends a list and a blank quote line ends a quoted paragraph', () => {
+  assert.deepEqual(kinds('- item\n---\n'), ['paragraph', 'thematicBreak']);
+  assert.deepEqual(parseMarkdown('- item\n  ---\n'), [{ kind: 'heading', level: 2, text: 'item' }]);
+  assert.deepEqual(kinds('> Above\n>\n> ---\n>\n> Below\n'), ['paragraph', 'thematicBreak', 'paragraph']);
+});
+
+test('[B:horizontal-rules] a quote after a text line keeps its marker unless a --- underlines it', () => {
+  assert.deepEqual(parseMarkdown('Before\n> Quoted\n'), [{ kind: 'paragraph', text: 'Before > Quoted' }]);
+  assert.deepEqual(parseMarkdown('Before\n> Title\n> ---\n'), [
+    { kind: 'paragraph', text: 'Before' },
+    { kind: 'heading', level: 2, text: 'Title' },
+  ]);
+});
+
+test('[B:horizontal-rules] an indented --- is not a rule and code keeps its literal characters', () => {
+  assert.deepEqual(kinds('    ---\n'), ['paragraph']);
+  assert.deepEqual(kinds('Text\n\n   ---   \n'), ['paragraph', 'thematicBreak']);
+  assert.deepEqual(parseMarkdown('```\n  ---\n> ---\n> ```\n---\n```\n'), [
+    { kind: 'code', lines: ['  ---', '> ---', '> ```', '---'] },
+  ]);
+});
+
+test('[B:horizontal-rules] a fence ends with its list item and a code span keeps a multiline ---', () => {
+  assert.deepEqual(kinds('- ~~~\n  code\n\n---\n'), ['code', 'thematicBreak']);
+  assert.deepEqual(parseMarkdown('Use `first\n---\nlast` here\n'), [
+    { kind: 'paragraph', text: 'Use `first --- last` here' },
+  ]);
+  assert.deepEqual(kinds('Use ` tick\n---\n'), ['heading']);
+});
+
 test('[B:horizontal-rules] --- inside a code fence stays literal', () => {
   assert.deepEqual(parseMarkdown('```\n---\n```\n'), [{ kind: 'code', lines: ['---'] }]);
   assert.deepEqual(parseMarkdown('Use `---` here\n'), [{ kind: 'paragraph', text: 'Use `---` here' }]);
@@ -90,6 +120,13 @@ test('[B:front-matter] a leading YAML mapping block is not a rule', () => {
   assert.deepEqual(kinds('---\n"a: b": c\nlist:\n  - x\n---\nBody\n'), ['paragraph']);
   assert.deepEqual(kinds('---\n{"a: b": c}\n---\nBody\n'), ['paragraph']);
   assert.deepEqual(kinds('---\ntags: [a, "b: c"]\nnote: |\n  x: y\n---\nBody\n'), ['paragraph']);
+});
+
+test('[B:front-matter] explicit keys are valid mappings; bad escapes and repeated keys are not', () => {
+  assert.deepEqual(kinds('---\n? title\n: Report\n---\nBody\n'), ['paragraph']);
+  assert.deepEqual(kinds('---\ntitle: "bad\\q"\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
+  assert.deepEqual(kinds('---\ntitle: "ok\\n\\u00e9"\n---\nBody\n'), ['paragraph']);
+  assert.deepEqual(kinds('---\na: 1\n"a": 2\n---\nBody\n'), ['thematicBreak', 'heading', 'paragraph']);
 });
 
 test('[B:front-matter] a leading block that is invalid YAML keeps CommonMark meaning', () => {

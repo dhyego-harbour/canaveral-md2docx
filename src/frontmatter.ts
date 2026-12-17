@@ -4,6 +4,7 @@
 
 const BLANK = /^[ \t]*(?:#.*)?$/;
 const KEY_COLON = /:(?:[ \t]|$)/;
+const EXPLICIT_KEY = /^\?(?:[ \t]|$)/;
 const SEQUENCE_ITEM = /^-(?:[ \t]|$)/;
 const BLOCK_SCALAR = /^[|>](?:[+-]?\d?|\d[+-])[ \t]*(?:#.*)?$/;
 
@@ -27,11 +28,22 @@ function skipSpace(t: string, i: number): number {
   return i;
 }
 
+// The width of the escape sequence at `t[j]` (a backslash) in a double-quoted scalar, or -1 when it is invalid.
+function escapeLength(t: string, j: number): number {
+  const c = t[j + 1] ?? '';
+  const digits = ({ x: 2, u: 4, U: 8 } as Record<string, number>)[c];
+  if (digits !== undefined) return new RegExp(`^[0-9a-fA-F]{${digits}}`).test(t.slice(j + 2, j + 2 + digits)) ? digits + 2 : -1;
+  return c !== '' && '0abt\tnvfre "/\\N_LP\n'.includes(c) ? 2 : -1;
+}
+
 function quoted(t: string, i: number): number {
   const q = t[i];
   for (let j = i + 1; j < t.length; j++) {
-    if (q === '"' && t[j] === '\\') j++;
-    else if (t[j] === q) {
+    if (q === '"' && t[j] === '\\') {
+      const width = escapeLength(t, j);
+      if (width < 0) return -1;
+      j += width - 1;
+    } else if (t[j] === q) {
       if (q === "'" && t[j + 1] === "'") j++;
       else return j + 1;
     }
@@ -149,26 +161,41 @@ function inlineValue(lines: string[], pos: number, text: string, parent: number,
 function block(lines: string[], pos: number, indent: number): number {
   const s = (lines[pos] ?? '').slice(indent);
   if (SEQUENCE_ITEM.test(s)) return sequence(lines, pos, indent);
-  if (keyEnd(s) >= 0) return mapping(lines, pos, indent);
+  if (keyEnd(s) >= 0 || EXPLICIT_KEY.test(s)) return mapping(lines, pos, indent);
   return inlineValue(lines, pos, s, indent - 1, false);
+}
+
+// A `? key` entry, optionally followed by a `: value` line at the same indent.
+function explicitEntry(lines: string[], pos: number, s: string, indent: number): number {
+  const end = inlineValue(lines, pos, s.slice(1), indent, true);
+  if (end < 0) return -1;
+  const q = skipBlank(lines, end);
+  const line = lines[q];
+  if (line === undefined || indentOf(line) !== indent || !/^:(?:[ \t]|$)/.test(line.slice(indent))) return end;
+  return inlineValue(lines, q, line.slice(indent + 1), indent, true);
 }
 
 function mapping(lines: string[], start: number, indent: number): number {
   let pos = start;
-  let entries = 0;
+  const keys = new Set<string>();
   for (;;) {
     pos = skipBlank(lines, pos);
     const line = lines[pos];
     if (line === undefined || indentOf(line) < indent) break;
     if (indentOf(line) > indent) return -1;
     const s = line.slice(indent);
-    const k = keyEnd(s);
+    const explicit = EXPLICIT_KEY.test(s);
+    const k = explicit ? 1 : keyEnd(s);
     if (k < 0) return -1;
-    pos = inlineValue(lines, pos, s.slice(k), indent, true);
+    // Quotes are dropped from the key so `a` and `"a"` count as the same key.
+    const key = (explicit ? s.slice(1) : s.slice(0, k - 1)).trim().replace(/^(["'])(.*)\1$/, '$2');
+    // A repeated key is invalid YAML. An explicit key's node can span lines, so only its first line is compared.
+    if (keys.has(key)) return -1;
+    keys.add(key);
+    pos = explicit ? explicitEntry(lines, pos, s, indent) : inlineValue(lines, pos, s.slice(k), indent, true);
     if (pos < 0) return -1;
-    entries++;
   }
-  return entries > 0 ? pos : -1;
+  return keys.size > 0 ? pos : -1;
 }
 
 function sequence(lines: string[], start: number, indent: number): number {
