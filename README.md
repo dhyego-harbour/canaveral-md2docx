@@ -46,4 +46,4 @@ Tables are the first feature the Canaveral swarm will add. See [AGENTS.md](AGENT
 
 The merge gate is owned by the factory, not by this repo. Locally, run `pnpm test`. The canary (`pnpm canary`) runs after each merge: all tests, then it converts every file in `samples/` into `reports/docx/` and writes `reports/failures.json`.
 
-A person's docs-only change, used once to prove the human-PR gate (run 4 step 0). Closed after the proof.
+A person's docs-only change, used once to prove the human-PR gate (run 4 step 0). Closed after the proof.Second line: the gate now runs the project's own scripts from main.
